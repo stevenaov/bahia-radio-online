@@ -1,0 +1,286 @@
+package com.bahiaradio.online
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.bahiaradio.online.data.AppUpdateManager
+import com.bahiaradio.online.data.InstallLaunchResult
+import com.bahiaradio.online.data.StationConfig
+import com.bahiaradio.online.ui.RadioTab
+import com.bahiaradio.online.ui.RadioViewModel
+import com.bahiaradio.online.ui.components.AmbientBackground
+import com.bahiaradio.online.ui.components.FloatingLiquidMiniPlayer
+import com.bahiaradio.online.ui.components.FloatingLiquidNavBar
+import com.bahiaradio.online.ui.components.SettingsBottomSheet
+import com.bahiaradio.online.ui.components.SongRequestBottomSheet
+import com.bahiaradio.online.ui.components.UpdateAvailableDialog
+import com.bahiaradio.online.ui.screens.NowPlayingScreen
+import com.bahiaradio.online.ui.screens.StationHistoryScreen
+import com.bahiaradio.online.ui.theme.BahiaRadioTheme
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+        )
+
+        setContent {
+            BahiaRadioTheme {
+                BahiaRadioApp()
+            }
+        }
+    }
+}
+
+@Composable
+private fun BahiaRadioApp(
+    viewModel: RadioViewModel = viewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // Request notification permission politely on Android 13+ so the Media3 lockscreen player shows
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val notificationPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+            onResult = { },
+        )
+        LaunchedEffect(Unit) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    // Kyant0 Backdrop layer samples the dynamic dark ambient background behind all Liquid Glass controls
+    val backdrop = rememberLayerBackdrop()
+
+    val shareStation: () -> Unit = {
+        shareBahiaRadio(
+            context = context,
+            currentSong = uiState.metadata.currentTrack?.displayLine,
+        )
+    }
+
+    val openExternalUrl: (String) -> Unit = { url ->
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 1. Source backdrop layer (sampled by Liquid Glass buttons and floating bars)
+        AmbientBackground(
+            colors = uiState.dynamicColors,
+            dynamicEffectsEnabled = uiState.preferences.liquidGlassEnabled,
+            isPlaying = uiState.isPlaying,
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop),
+        )
+
+        // 2. Active screen content
+        AnimatedContent(
+            targetState = uiState.selectedTab,
+            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+            label = "radioTabTransition",
+            modifier = Modifier.fillMaxSize(),
+        ) { tab ->
+            when (tab) {
+                RadioTab.LIVE -> NowPlayingScreen(
+                    uiState = uiState,
+                    backdrop = backdrop,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onReconnect = viewModel::reconnectStream,
+                    onShare = shareStation,
+                    onRequestSong = viewModel::openSongRequest,
+                    onOpenSettings = viewModel::openSettings,
+                )
+
+                RadioTab.STATION -> StationHistoryScreen(
+                    uiState = uiState,
+                    backdrop = backdrop,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onShare = shareStation,
+                    onRequestSong = viewModel::openSongRequest,
+                    onOpenUrl = openExternalUrl,
+                    onOpenSettings = viewModel::openSettings,
+                )
+            }
+        }
+
+        // 3. Floating Apple iOS-style Liquid Glass Bottom Dock (Mini-player on Station tab + Pill Nav Bar)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AnimatedVisibility(
+                visible = uiState.selectedTab == RadioTab.STATION,
+                enter = fadeIn(tween(220)) + slideInVertically { it / 2 },
+                exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
+            ) {
+                FloatingLiquidMiniPlayer(
+                    title = uiState.metadata.currentTrack?.title ?: StationConfig.STATION_NAME,
+                    artist = uiState.metadata.currentTrack?.artist ?: StationConfig.STATION_SLOGAN,
+                    artworkUrl = uiState.metadata.artworkUrl,
+                    isPlaying = uiState.isPlaying,
+                    isBuffering = uiState.isBuffering,
+                    onOpenNowPlaying = { viewModel.selectTab(RadioTab.LIVE) },
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = uiState.preferences.liquidGlassEnabled,
+                )
+            }
+
+            FloatingLiquidNavBar(
+                selectedTab = uiState.selectedTab,
+                onSelectTab = viewModel::selectTab,
+                backdrop = backdrop,
+                liquidGlassEnabled = uiState.preferences.liquidGlassEnabled,
+            )
+        }
+
+        // 4. Quick Settings Modal Sheet
+        if (uiState.isSettingsOpen) {
+            SettingsBottomSheet(
+                preferences = uiState.preferences,
+                activeStream = uiState.activeStream,
+                appUpdate = uiState.appUpdate,
+                backdrop = backdrop,
+                onLiquidGlassChanged = viewModel::setLiquidGlassEnabled,
+                onAutoPlayChanged = viewModel::setAutoPlayOnStart,
+                onStreamPreferenceChanged = viewModel::setStreamPreference,
+                onReconnect = viewModel::reconnectStream,
+                onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
+                onOpenAvailableUpdate = viewModel::openUpdateDialog,
+                onDismiss = viewModel::closeSettings,
+            )
+        }
+
+        // 5. In-App Native Song Request Sheet
+        if (uiState.songRequest.isOpen) {
+            SongRequestBottomSheet(
+                state = uiState.songRequest,
+                liquidGlassEnabled = uiState.preferences.liquidGlassEnabled,
+                backdrop = backdrop,
+                onQueryChange = viewModel::updateSongRequestQuery,
+                onSearch = viewModel::searchSongCatalog,
+                onRequestTrack = viewModel::submitSongRequest,
+                onDismiss = viewModel::closeSongRequest,
+            )
+        }
+
+        // 6. GitHub Releases In-App Update Dialog
+        if (uiState.appUpdate.isDialogVisible && uiState.appUpdate.availableUpdate != null) {
+            val triggerInstall: (java.io.File) -> Unit = { apkFile ->
+                when (val result = AppUpdateManager.launchApkInstall(context, apkFile)) {
+                    InstallLaunchResult.Launched -> {
+                        viewModel.markNeedsInstallPermission(false)
+                    }
+
+                    is InstallLaunchResult.NeedsInstallPermission -> {
+                        viewModel.markNeedsInstallPermission(true)
+                        runCatching { context.startActivity(result.settingsIntent) }
+                    }
+
+                    is InstallLaunchResult.Failed -> {
+                        viewModel.setUpdateDialogError(result.message)
+                    }
+                }
+            }
+
+            UpdateAvailableDialog(
+                updateState = uiState.appUpdate,
+                liquidGlassEnabled = uiState.preferences.liquidGlassEnabled,
+                backdrop = backdrop,
+                onDownloadAndInstall = {
+                    viewModel.downloadUpdateApk(onReadyToInstall = triggerInstall)
+                },
+                onInstallDownloaded = {
+                    uiState.appUpdate.downloadedApkFile?.let(triggerInstall)
+                },
+                onDismiss = viewModel::dismissUpdateDialog,
+            )
+        }
+    }
+}
+
+private fun shareBahiaRadio(
+    context: Context,
+    currentSong: String?,
+) {
+    val shareMessage = if (!currentSong.isNullOrBlank()) {
+        context.getString(
+            R.string.share_message_with_song,
+            currentSong,
+            StationConfig.PUBLIC_PAGE_URL,
+        )
+    } else {
+        context.getString(
+            R.string.share_message_default,
+            StationConfig.PUBLIC_PAGE_URL,
+        )
+    }
+
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, StationConfig.STATION_NAME)
+        putExtra(Intent.EXTRA_TEXT, shareMessage)
+    }
+    val chooser = Intent.createChooser(
+        sendIntent,
+        context.getString(R.string.share_chooser_title),
+    )
+    context.startActivity(chooser)
+}

@@ -1,0 +1,511 @@
+package com.bahiaradio.online.ui.screens
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import com.bahiaradio.online.R
+import com.bahiaradio.online.data.StationConfig
+import com.bahiaradio.online.ui.RadioUiState
+import com.bahiaradio.online.ui.components.LiquidGlassIconButton
+import com.bahiaradio.online.ui.components.LiquidGlassPlayButton
+import com.bahiaradio.online.ui.components.LiveWaveformBar
+import com.bahiaradio.online.ui.theme.BahiaAccentBlue
+import com.bahiaradio.online.ui.theme.BahiaDeepOcean
+import com.bahiaradio.online.ui.theme.BahiaDivider
+import com.bahiaradio.online.ui.theme.BahiaLiveRed
+import com.bahiaradio.online.ui.theme.BahiaTextMuted
+import com.bahiaradio.online.ui.theme.BahiaTextPrimary
+import com.bahiaradio.online.ui.theme.BahiaTextSecondary
+import com.kyant.backdrop.Backdrop
+
+@Composable
+fun NowPlayingScreen(
+    uiState: RadioUiState,
+    backdrop: Backdrop,
+    onTogglePlayPause: () -> Unit,
+    onReconnect: () -> Unit,
+    onShare: () -> Unit,
+    onRequestSong: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val liquidGlass = uiState.preferences.liquidGlassEnabled
+    val currentTrack = uiState.metadata.currentTrack
+    val nextTrack = uiState.metadata.nextTrack
+    val displayTitle = currentTrack?.title ?: StationConfig.STATION_NAME
+    val displayArtist = when {
+        uiState.metadata.djName.isNotBlank() -> "En cabina: ${uiState.metadata.djName}"
+        currentTrack != null && currentTrack.artist.isNotBlank() -> currentTrack.artist
+        else -> StationConfig.STATION_SLOGAN
+    }
+
+    val statusText = when {
+        uiState.statusNotice != null -> uiState.statusNotice
+        uiState.isBuffering -> "Conectando señal en vivo…"
+        uiState.metadata.djName.isNotBlank() -> "EN CABINA • ${uiState.metadata.djName.uppercase()}"
+        uiState.metadata.isOnline -> "EN EL AIRE"
+        else -> "FUERA DEL AIRE"
+    }
+
+    val talkBackNowPlayingDescription = buildString {
+        append(if (uiState.metadata.isOnline) "En el aire. " else "Fuera del aire. ")
+        if (uiState.isBuffering) {
+            append("Conectando transmisión en vivo. ")
+        } else if (uiState.isPlaying) {
+            append("Reproduciendo. ")
+        } else {
+            append("En pausa. ")
+        }
+        append("Sonando ahora: ")
+        append(displayTitle)
+        if (displayArtist.isNotBlank() && displayArtist != displayTitle) {
+            append(", de ")
+            append(displayArtist)
+        }
+        if (uiState.statusNotice != null) {
+            append(". ")
+            append(uiState.statusNotice)
+        }
+    }
+
+    val scrollState = rememberScrollState()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 24.dp)
+            .padding(top = 12.dp, bottom = 112.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Top minimal header bar (perfectly circular Liquid Glass buttons with proper text weight)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+                    .semantics(mergeDescendants = true) {
+                        heading()
+                        contentDescription = "${StationConfig.STATION_NAME}, $statusText, señal ${uiState.activeStream.label}"
+                    },
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_bahia_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PulsingLiveDot(isLive = uiState.metadata.isOnline)
+                        Text(
+                            text = if (uiState.metadata.isOnline) "EN EL AIRE" else "SIN SEÑAL",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BahiaTextPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = "${StationConfig.STATION_NAME} • ${uiState.activeStream.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = BahiaTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LiquidGlassIconButton(
+                    onClick = onShare,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = liquidGlass,
+                    size = 40.dp,
+                    contentDescription = "Compartir Bahía Radio Online",
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        tint = BahiaTextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                LiquidGlassIconButton(
+                    onClick = onOpenSettings,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = liquidGlass,
+                    size = 40.dp,
+                    contentDescription = "Abrir ajustes rápidos",
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = BahiaTextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        // Hero Artwork / Official SVG Logo emblem
+        HeroArtworkFrame(
+            artworkUrl = uiState.metadata.artworkUrl,
+            accentColor = uiState.dynamicColors.accent,
+            modifier = Modifier
+                .fillMaxWidth(0.76f)
+                .widthIn(max = 296.dp)
+                .aspectRatio(1f),
+        )
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        // Unified Now Playing block for TalkBack (mergeDescendants + Polite liveRegion, no rigid card box)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = talkBackNowPlayingDescription
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AnimatedContent(
+                targetState = displayTitle to displayArtist,
+                transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(220)) },
+                label = "trackTextTransition",
+            ) { (title, artist) ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = BahiaTextPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = artist,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = BahiaTextSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (uiState.statusNotice != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = uiState.statusNotice,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = uiState.dynamicColors.accent,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Editorial live waveform bar (inspired by reference design)
+        LiveWaveformBar(
+            elapsedSeconds = uiState.estimatedElapsedSeconds,
+            durationSeconds = uiState.metadata.durationSeconds,
+            isPlaying = uiState.isPlaying,
+            accentColor = uiState.dynamicColors.accent,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(modifier = Modifier.height(26.dp))
+
+        // Apple iOS-style Liquid Glass Transport Controls Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LiquidGlassIconButton(
+                onClick = onReconnect,
+                backdrop = backdrop,
+                liquidGlassEnabled = liquidGlass,
+                size = 52.dp,
+                contentDescription = "Reconectar transmisión en vivo",
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = BahiaTextPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+            LiquidGlassPlayButton(
+                onClick = onTogglePlayPause,
+                backdrop = backdrop,
+                liquidGlassEnabled = liquidGlass,
+                accentColor = if (liquidGlass) uiState.dynamicColors.accent else BahiaAccentBlue,
+                size = 80.dp,
+                contentDescription = if (uiState.isPlaying || uiState.isBuffering) {
+                    "Pausar transmisión en vivo"
+                } else {
+                    "Reproducir Bahía Radio Online"
+                },
+                stateDescription = when {
+                    uiState.isBuffering -> "Conectando"
+                    uiState.isPlaying -> "Reproduciendo en vivo"
+                    else -> "En pausa"
+                },
+            ) {
+                if (uiState.isBuffering) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(32.dp),
+                        color = Color.White,
+                        strokeWidth = 3.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp),
+                    )
+                }
+            }
+
+            LiquidGlassIconButton(
+                onClick = onRequestSong,
+                backdrop = backdrop,
+                liquidGlassEnabled = liquidGlass,
+                size = 52.dp,
+                contentDescription = "Pedir una canción en Bahía Radio Online",
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = BahiaTextPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+
+        // Clean unboxed "A continuación" strip
+        if (nextTrack != null) {
+            Spacer(modifier = Modifier.height(28.dp))
+            HorizontalDivider(
+                color = BahiaDivider,
+                modifier = Modifier.fillMaxWidth(0.88f),
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "A continuación: ${nextTrack.displayLine}"
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "A CONTINUACIÓN",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BahiaTextMuted,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = nextTrack.displayLine,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BahiaTextSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroArtworkFrame(
+    artworkUrl: String?,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(34.dp)
+    val context = LocalContext.current
+
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 28.dp,
+                shape = shape,
+                ambientColor = accentColor.copy(alpha = 0.5f),
+                spotColor = accentColor.copy(alpha = 0.65f),
+            )
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF152238),
+                        BahiaDeepOcean,
+                        Color(0xFF0A101C),
+                    ),
+                ),
+            )
+            .border(
+                width = 1.dp,
+                color = Color.White.copy(alpha = 0.14f),
+                shape = shape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!artworkUrl.isNullOrBlank()) {
+            SubcomposeAsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(artworkUrl)
+                    .crossfade(450)
+                    .build(),
+                contentDescription = "Carátula de la canción en reproducción",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                loading = { StationLogoArtworkFallback() },
+                error = { StationLogoArtworkFallback() },
+            )
+        } else {
+            StationLogoArtworkFallback()
+        }
+    }
+}
+
+@Composable
+private fun StationLogoArtworkFallback() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_bahia_logo),
+            contentDescription = "Logo oficial de Bahía Radio Online",
+            modifier = Modifier.size(132.dp),
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = "BAHÍA RADIO ONLINE",
+            color = BahiaTextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.6.sp,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = StationConfig.STATION_SLOGAN.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = BahiaTextSecondary,
+        )
+    }
+}
+
+@Composable
+private fun PulsingLiveDot(isLive: Boolean) {
+    val transition = rememberInfiniteTransition(label = "liveDot")
+    val alpha by transition.animateFloat(
+        initialValue = if (isLive) 0.45f else 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "liveDotAlpha",
+    )
+
+    Box(
+        modifier = Modifier
+            .size(8.dp)
+            .clip(CircleShape)
+            .background(
+                if (isLive) BahiaLiveRed.copy(alpha = alpha) else BahiaTextMuted,
+            ),
+    )
+}

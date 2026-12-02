@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bahía Radio Online</string>
+    <string name="station_slogan">Siempre contigo</string>
+    <string name="cd_play_radio">Reproducir Bahía Radio Online</string>
+    <string name="cd_pause_radio">Pausar transmisión en vivo</string>
+    <string name="cd_share_station">Compartir Bahía Radio Online</string>
+    <string name="cd_open_settings">Abrir ajustes rápidos</string>
+    <string name="cd_reconnect_stream">Reconectar transmisión en vivo</string>
+    <string name="cd_request_song">Pedir una canción en Bahía Radio Online</string>
+    <string name="cd_station_logo">Logo oficial de Bahía Radio Online</string>
+    <string name="share_chooser_title">Compartir Bahía Radio Online</string>
+    <string name="share_message_with_song">Estoy escuchando \"%1$s\" en vivo por Bahía Radio Online — Siempre contigo. Escúchala aquí: %2$s</string>
+    <string name="share_message_default">Escucha Bahía Radio Online en vivo — Siempre contigo: %1$s</string>
+</resources>
