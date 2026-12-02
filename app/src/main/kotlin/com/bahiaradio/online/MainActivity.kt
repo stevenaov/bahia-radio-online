@@ -16,10 +16,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
@@ -32,8 +36,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -114,6 +122,16 @@ private fun BahiaRadioApp(
         }
     }
 
+    var dockEntered by rememberSaveable { mutableStateOf(!uiState.preferences.liquidGlassEnabled) }
+    LaunchedEffect(Unit) {
+        dockEntered = true
+    }
+    val dockProgress by animateFloatAsState(
+        targetValue = if (dockEntered || !uiState.preferences.liquidGlassEnabled) 1f else 0f,
+        animationSpec = tween(durationMillis = 480, delayMillis = 160, easing = FastOutSlowInEasing),
+        label = "dockEntrance",
+    )
+
     Box(modifier = Modifier.fillMaxSize()) {
         // 1. Source backdrop layer (sampled by Liquid Glass buttons and floating bars)
         AmbientBackground(
@@ -125,10 +143,24 @@ private fun BahiaRadioApp(
                 .layerBackdrop(backdrop),
         )
 
-        // 2. Active screen content
+        // 2. Active screen content with smooth directional slide + fade
         AnimatedContent(
             targetState = uiState.selectedTab,
-            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+            transitionSpec = {
+                val movingForward = targetState.ordinal > initialState.ordinal
+                val slideOffset: (Int) -> Int = { width ->
+                    val delta = (width * 0.06f).toInt()
+                    if (movingForward) delta else -delta
+                }
+                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(280, easing = FastOutSlowInEasing), slideOffset))
+                    .togetherWith(
+                        fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { width ->
+                                -slideOffset(width)
+                            },
+                    )
+            },
             label = "radioTabTransition",
             modifier = Modifier.fillMaxSize(),
         ) { tab ->
@@ -161,7 +193,11 @@ private fun BahiaRadioApp(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .graphicsLayer {
+                    alpha = dockProgress
+                    translationY = (1f - dockProgress) * 20.dp.toPx()
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

@@ -1,13 +1,20 @@
 package com.bahiaradio.online.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,13 +50,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -132,6 +144,38 @@ fun NowPlayingScreen(
 
     val scrollState = rememberScrollState()
 
+    // Smooth staggered launch entrance (disabled automatically when visual effects are OFF)
+    var hasEntered by rememberSaveable { mutableStateOf(!liquidGlass) }
+    LaunchedEffect(Unit) {
+        hasEntered = true
+    }
+
+    val headerAlpha by animateFloatAsState(
+        targetValue = if (hasEntered || !liquidGlass) 1f else 0f,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "headerAlpha",
+    )
+    val artworkProgress by animateFloatAsState(
+        targetValue = if (hasEntered || !liquidGlass) 1f else 0f,
+        animationSpec = tween(durationMillis = 480, delayMillis = 60, easing = FastOutSlowInEasing),
+        label = "artworkEntrance",
+    )
+    val controlsProgress by animateFloatAsState(
+        targetValue = if (hasEntered || !liquidGlass) 1f else 0f,
+        animationSpec = tween(durationMillis = 480, delayMillis = 130, easing = FastOutSlowInEasing),
+        label = "controlsEntrance",
+    )
+
+    // Apple Music-inspired alive artwork scale when playing vs paused
+    val playingArtworkScale by animateFloatAsState(
+        targetValue = if (!liquidGlass || uiState.isPlaying) 1f else 0.945f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow,
+        ),
+        label = "playingArtworkScale",
+    )
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -143,7 +187,12 @@ fun NowPlayingScreen(
     ) {
         // Top minimal header bar (perfectly circular Liquid Glass buttons with proper text weight)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = headerAlpha
+                    translationY = (1f - headerAlpha) * (-10.dp.toPx())
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -227,10 +276,19 @@ fun NowPlayingScreen(
         HeroArtworkFrame(
             artworkUrl = uiState.metadata.artworkUrl,
             accentColor = uiState.dynamicColors.accent,
+            isPlaying = uiState.isPlaying,
             modifier = Modifier
                 .fillMaxWidth(0.76f)
                 .widthIn(max = 296.dp)
-                .aspectRatio(1f),
+                .aspectRatio(1f)
+                .graphicsLayer {
+                    val entranceScale = 0.93f + 0.07f * artworkProgress
+                    val finalScale = entranceScale * playingArtworkScale
+                    scaleX = finalScale
+                    scaleY = finalScale
+                    alpha = artworkProgress
+                    translationY = (1f - artworkProgress) * 18.dp.toPx()
+                },
         )
 
         Spacer(modifier = Modifier.height(28.dp))
@@ -239,6 +297,10 @@ fun NowPlayingScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = controlsProgress
+                    translationY = (1f - controlsProgress) * 14.dp.toPx()
+                }
                 .semantics(mergeDescendants = true) {
                     liveRegion = LiveRegionMode.Polite
                     contentDescription = talkBackNowPlayingDescription
@@ -300,7 +362,12 @@ fun NowPlayingScreen(
 
         // Apple iOS-style Liquid Glass Transport Controls Row
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = controlsProgress
+                    translationY = (1f - controlsProgress) * 16.dp.toPx()
+                },
             horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -336,19 +403,40 @@ fun NowPlayingScreen(
                     else -> "En pausa"
                 },
             ) {
-                if (uiState.isBuffering) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(32.dp),
-                        color = Color.White,
-                        strokeWidth = 3.dp,
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(38.dp),
-                    )
+                val buttonState = when {
+                    uiState.isBuffering -> 0
+                    uiState.isPlaying -> 1
+                    else -> 2
+                }
+                AnimatedContent(
+                    targetState = buttonState,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.78f, animationSpec = tween(180)))
+                            .togetherWith(
+                                fadeOut(tween(140)) + scaleOut(targetScale = 0.78f, animationSpec = tween(140)),
+                            )
+                    },
+                    label = "playIconMorph",
+                ) { state ->
+                    when (state) {
+                        0 -> CircularProgressIndicator(
+                            modifier = Modifier.size(32.dp),
+                            color = Color.White,
+                            strokeWidth = 3.dp,
+                        )
+                        1 -> Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(38.dp),
+                        )
+                        else -> Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(38.dp),
+                        )
+                    }
                 }
             }
 
@@ -407,18 +495,24 @@ fun NowPlayingScreen(
 private fun HeroArtworkFrame(
     artworkUrl: String?,
     accentColor: Color,
+    isPlaying: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(34.dp)
     val context = LocalContext.current
+    val shadowElevation by animateDpAsState(
+        targetValue = if (isPlaying) 32.dp else 16.dp,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "artworkShadow",
+    )
 
     Box(
         modifier = modifier
             .shadow(
-                elevation = 28.dp,
+                elevation = shadowElevation,
                 shape = shape,
-                ambientColor = accentColor.copy(alpha = 0.5f),
-                spotColor = accentColor.copy(alpha = 0.65f),
+                ambientColor = accentColor.copy(alpha = 0.52f),
+                spotColor = accentColor.copy(alpha = 0.68f),
             )
             .clip(shape)
             .background(

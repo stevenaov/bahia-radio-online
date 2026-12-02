@@ -1,5 +1,16 @@
 package com.bahiaradio.online.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,12 +31,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
@@ -33,11 +42,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -202,12 +213,23 @@ fun StationHistoryScreen(
                         "Reproducir Bahía Radio Online"
                     },
                 ) {
-                    Icon(
-                        imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    AnimatedContent(
+                        targetState = uiState.isPlaying,
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180)))
+                                .togetherWith(
+                                    fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = tween(140)),
+                                )
+                        },
+                        label = "stationPlayIcon",
+                    ) { playing ->
+                        Icon(
+                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                     Text(
                         text = if (uiState.isPlaying) "Pausar" else "Escuchar",
                         style = MaterialTheme.typography.labelLarge,
@@ -253,10 +275,10 @@ fun StationHistoryScreen(
                     contentDescription = "Escribir a Bahía Radio Online por WhatsApp",
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Chat,
+                        painter = painterResource(id = R.drawable.ic_whatsapp),
                         contentDescription = null,
-                        tint = BahiaTextPrimary,
-                        modifier = Modifier.size(17.dp),
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = "WhatsApp",
@@ -299,10 +321,10 @@ fun StationHistoryScreen(
                     contentDescription = "Abrir página de Facebook de Bahía Radio Online",
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Public,
+                        painter = painterResource(id = R.drawable.ic_facebook),
                         contentDescription = null,
-                        tint = BahiaTextPrimary,
-                        modifier = Modifier.size(17.dp),
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = "Facebook",
@@ -385,7 +407,9 @@ fun StationHistoryScreen(
                     number = idx + 1,
                     track = track,
                     isCurrentlyPlaying = isCurrentTrack,
+                    isAudioPlaying = uiState.isPlaying,
                     accentColor = uiState.dynamicColors.accent,
+                    modifier = Modifier.animateItem(),
                 )
             }
         }
@@ -416,7 +440,9 @@ private fun HistoryTrackRow(
     number: Int,
     track: HistoryTrack,
     isCurrentlyPlaying: Boolean,
+    isAudioPlaying: Boolean,
     accentColor: Color,
+    modifier: Modifier = Modifier,
 ) {
     val rowBg = if (isCurrentlyPlaying) {
         Color.White.copy(alpha = 0.08f)
@@ -424,8 +450,24 @@ private fun HistoryTrackRow(
         Color.Transparent
     }
 
+    val eqScale = if (isCurrentlyPlaying && isAudioPlaying) {
+        val transition = rememberInfiniteTransition(label = "eqPulse")
+        val pulse by transition.animateFloat(
+            initialValue = 0.86f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(650),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "eqScaleValue",
+        )
+        pulse
+    } else {
+        1f
+    }
+
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(rowBg)
@@ -448,7 +490,12 @@ private fun HistoryTrackRow(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            scaleX = eqScale
+                            scaleY = eqScale
+                        },
                 )
             } else {
                 Text(
