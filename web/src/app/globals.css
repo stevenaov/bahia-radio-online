@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #1a0f0d;
+  --bg-elevated: #251613;
+  --bg-card: #2c1a16;
+  --ink: #fbf7f2;
+  --ink-muted: #bba9a0;
+  --rule: rgba(251, 247, 242, 0.12);
+  --orange: #f45d22;
+  --orange-bright: #ff824d;
+  --sky: #2ca8ff;
+  --sky-light: #8fd5ff;
+  --sand: #f4dec8;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg);
+  color: var(--ink);
+  overflow-x: hidden;
+}
+
+.font-poster {
+  font-family: var(--font-poster), Impact, sans-serif;
+  letter-spacing: -0.015em;
+}
+
+.font-display {
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-optical-sizing: auto;
+}
+
+.font-mono-data {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Skip link */
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -120px;
+  z-index: 100;
+  background: var(--orange);
+  color: #ffffff;
+  padding: 0.75rem 1.25rem;
+  border-radius: 9999px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 160ms var(--ease-out);
+}
+
+.skip-link:focus {
+  top: 1rem;
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+:is(a, button, input, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--orange-bright);
+  outline-offset: 3px;
+}
+
+/* Flowing acoustic gradient ribbon background (used in hero & community banners) */
+@keyframes wave-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-3%, -2%, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.acoustic-wave-motion {
+  animation: wave-drift 11s ease-in-out infinite;
+}
+
+/* Equalizer pulse animation */
+@keyframes eq-pulse {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-pulse-bar {
+  transform-origin: center;
+  animation: eq-pulse 1.15s ease-in-out infinite;
+}
+
+/* Warm sky-to-sunset gradient text ONLY for the monumental footer wordmark (signature moment) */
+.footer-wordmark-fill {
+  background: linear-gradient(
+    96deg,
+    #f45d22 0%,
+    #ff9860 28%,
+    #f7e2c8 50%,
+    #66c3ff 74%,
+    #f45d22 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Hover micro-motion gated to fine pointers */
+@media (hover: hover) and (pointer: fine) {
+  .pill-lift {
+    transition: transform 180ms var(--ease-out), background-color 180ms ease, border-color 180ms ease;
+  }
+  .pill-lift:hover {
+    transform: translateY(-2px);
+  }
+  .pill-lift:active {
+    transform: translateY(0) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .acoustic-wave-motion,
+  .eq-pulse-bar {
+    animation: none !important;
+  }
+}

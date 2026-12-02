@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+
+# Vercel local metadata
+.vercel/
+
+# Environment
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
