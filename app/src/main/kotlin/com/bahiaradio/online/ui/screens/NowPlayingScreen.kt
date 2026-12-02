@@ -1,6 +1,7 @@
 package com.bahiaradio.online.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -11,10 +12,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -113,21 +117,26 @@ fun NowPlayingScreen(
     val nextTrack = uiState.metadata.nextTrack
     val displayTitle = currentTrack?.title ?: StationConfig.STATION_NAME
     val displayArtist = when {
-        uiState.metadata.djName.isNotBlank() -> "En cabina: ${uiState.metadata.djName}"
         currentTrack != null && currentTrack.artist.isNotBlank() -> currentTrack.artist
         else -> StationConfig.STATION_SLOGAN
     }
+    val liveDjName = uiState.metadata.djName.trim()
 
     val statusText = when {
         uiState.statusNotice != null -> uiState.statusNotice
         uiState.isBuffering -> "Conectando señal en vivo…"
-        uiState.metadata.djName.isNotBlank() -> "EN CABINA • ${uiState.metadata.djName.uppercase()}"
+        liveDjName.isNotBlank() -> "EN CABINA • ${liveDjName.uppercase()}"
         uiState.metadata.isOnline -> "EN EL AIRE"
         else -> "FUERA DEL AIRE"
     }
 
     val talkBackNowPlayingDescription = buildString {
         append(if (uiState.metadata.isOnline) "En el aire. " else "Fuera del aire. ")
+        if (liveDjName.isNotBlank()) {
+            append("Locutor en cabina en vivo: ")
+            append(liveDjName)
+            append(". ")
+        }
         if (uiState.isBuffering) {
             append("Conectando transmisión en vivo. ")
         } else if (uiState.isPlaying) {
@@ -275,7 +284,21 @@ fun NowPlayingScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(28.dp))
+        // Prominent Live DJ Banner when a host is live in the booth (`locutor` non-empty)
+        AnimatedVisibility(
+            visible = liveDjName.isNotBlank(),
+            enter = fadeIn(tween(280)) + expandVertically(tween(280)),
+            exit = fadeOut(tween(200)) + shrinkVertically(tween(200)),
+        ) {
+            LiveDjBanner(
+                djName = liveDjName,
+                modifier = Modifier
+                    .padding(top = 14.dp)
+                    .fillMaxWidth(),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(if (liveDjName.isNotBlank()) 18.dp else 28.dp))
 
         // Hero Artwork / Official SVG Logo emblem
         HeroArtworkFrame(
@@ -650,6 +673,59 @@ private fun StationLogoArtworkFallback() {
             style = MaterialTheme.typography.labelSmall,
             color = BahiaTextSecondary,
         )
+    }
+}
+
+@Composable
+private fun LiveDjBanner(
+    djName: String,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(BahiaLiveRed.copy(alpha = 0.16f))
+            .border(
+                width = 1.dp,
+                color = BahiaLiveRed.copy(alpha = 0.45f),
+                shape = shape,
+            )
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = "Locutor en cabina en vivo: $djName"
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Mic,
+            contentDescription = null,
+            tint = BahiaLiveRed,
+            modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PulsingLiveDot(isLive = true)
+                Text(
+                    text = "EN CABINA EN VIVO",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFFFB3BC),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = djName,
+                style = MaterialTheme.typography.titleMedium,
+                color = BahiaTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

@@ -26,9 +26,13 @@ object StationConfig {
     const val METADATA_POLL_INTERVAL_MS = 10_000L
     const val HISTORY_POLL_INTERVAL_MS = 35_000L
 
-    // Official GitHub Releases repository for in-app updates
+    // Official GitHub Releases repository & web for in-app updates and About section
     const val GITHUB_OWNER = "stevenaov"
     const val GITHUB_REPO = "bahia-radio-online"
+    const val GITHUB_REPO_URL =
+        "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
+    const val OFFICIAL_WEB_URL =
+        "https://bahia-radio-online.vercel.app"
     const val GITHUB_LATEST_RELEASE_API =
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     const val GITHUB_RELEASES_URL =

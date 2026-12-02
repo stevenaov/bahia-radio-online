@@ -149,7 +149,7 @@ object AppUpdateManager {
                         versionName = cleanVersion,
                         releaseTitle = release.name.ifBlank { "Bahía Radio Online v$cleanVersion" },
                         releaseNotes = release.body.trim().ifBlank {
-                            "Mejoras de estabilidad, audio y accesibilidad."
+                            "Mejoras de estabilidad, audio y experiencia de uso."
                         },
                         apkDownloadUrl = apkAsset.browserDownloadUrl,
                         apkFileName = apkAsset.name,

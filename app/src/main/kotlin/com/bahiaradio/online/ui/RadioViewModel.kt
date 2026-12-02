@@ -87,6 +87,7 @@ data class RadioUiState(
     val isSettingsOpen: Boolean = false,
     val isSleepTimerOpen: Boolean = false,
     val isPermissionsDialogOpen: Boolean = false,
+    val isAboutOpen: Boolean = false,
     val songRequest: SongRequestUiState = SongRequestUiState(),
     val appUpdate: AppUpdateUiState = AppUpdateUiState(),
 ) {
@@ -107,6 +108,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val isSettingsOpen = MutableStateFlow(false)
     private val isSleepTimerOpen = MutableStateFlow(false)
     private val isPermissionsDialogOpen = MutableStateFlow(false)
+    private val isAboutOpen = MutableStateFlow(false)
     private val songRequestState = MutableStateFlow(SongRequestUiState())
     private val appUpdateState = MutableStateFlow(AppUpdateUiState())
     private val historyTracks = MutableStateFlow<List<HistoryTrack>>(emptyList())
@@ -114,13 +116,25 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val tickerElapsedMs = MutableStateFlow(SystemClock.elapsedRealtime())
 
     private val modalsFlow = combine(
-        selectedTab,
-        isSettingsOpen,
-        isSleepTimerOpen,
-        isPermissionsDialogOpen,
+        combine(
+            selectedTab,
+            isSettingsOpen,
+            isSleepTimerOpen,
+            isPermissionsDialogOpen,
+            isAboutOpen,
+        ) { tab, settings, sleepOpen, permsOpen, aboutOpen ->
+            SheetFlagsBundle(tab, settings, sleepOpen, permsOpen, aboutOpen)
+        },
         songRequestState,
-    ) { tab, settings, sleepOpen, permsOpen, reqState ->
-        ModalUiBundle(tab, settings, sleepOpen, permsOpen, reqState)
+    ) { flags, reqState ->
+        ModalUiBundle(
+            tab = flags.tab,
+            settingsOpen = flags.settingsOpen,
+            sleepTimerOpen = flags.sleepTimerOpen,
+            permissionsOpen = flags.permissionsOpen,
+            aboutOpen = flags.aboutOpen,
+            songRequest = reqState,
+        )
     }
 
     private val catalogFlow = combine(
@@ -179,6 +193,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
             isSettingsOpen = modals.settingsOpen,
             isSleepTimerOpen = modals.sleepTimerOpen,
             isPermissionsDialogOpen = modals.permissionsOpen,
+            isAboutOpen = modals.aboutOpen,
             songRequest = modals.songRequest,
             appUpdate = updState,
         )
@@ -282,6 +297,15 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     fun openPermissionsDialog() {
         isSettingsOpen.value = false
         isPermissionsDialogOpen.value = true
+    }
+
+    fun openAbout() {
+        isSettingsOpen.value = false
+        isAboutOpen.value = true
+    }
+
+    fun closeAbout() {
+        isAboutOpen.value = false
     }
 
     fun completePermissionsOnboarding() {
@@ -512,6 +536,12 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setLiveDjAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setLiveDjAlertsEnabled(enabled)
+        }
+    }
+
     fun setStreamPreference(preference: StreamPreference) {
         viewModelScope.launch {
             prefsRepo.setStreamPreference(preference)
@@ -524,11 +554,20 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
+    private data class SheetFlagsBundle(
+        val tab: RadioTab,
+        val settingsOpen: Boolean,
+        val sleepTimerOpen: Boolean,
+        val permissionsOpen: Boolean,
+        val aboutOpen: Boolean,
+    )
+
     private data class ModalUiBundle(
         val tab: RadioTab,
         val settingsOpen: Boolean,
         val sleepTimerOpen: Boolean,
         val permissionsOpen: Boolean,
+        val aboutOpen: Boolean,
         val songRequest: SongRequestUiState,
     )
 

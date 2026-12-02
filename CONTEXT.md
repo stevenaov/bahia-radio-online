@@ -9,13 +9,13 @@ Documento de contexto técnico, visual y de producto para continuar el desarroll
 - **Aplicación:** Bahía Radio Online (*«Siempre contigo»*)
 - **Application ID / Namespace:** `com.bahiaradio.online`
 - **Repositorio público:** `https://github.com/stevenaov/bahia-radio-online`
-- **Versión actual publicada:** `v1.3.0` (`versionCode = 5`, Release firmado en GitHub Releases)
-- **Plan de futuras versiones:** ver `ROADMAP.md` (`v1.4.0` y `v1.5.0`)
+- **Web oficial (Next.js en Vercel):** `https://bahia-radio-online.vercel.app` (proyecto Vercel `bahia-radio-online`, carpeta `web/`)
+- **Versión actual publicada:** `v1.4.0` (`versionCode = 6`, Release firmado en GitHub Releases)
+- **Plan de futuras versiones:** ver `ROADMAP.md` (`v1.5.0`)
 - **Convención de commits:** escribir **siempre los mensajes de commit en español**.
-- **Público objetivo crítico:**
-  - El dueño de la emisora es **persona no vidente y utiliza TalkBack** todos los días.
-  - Sus compañeros y oyentes son tanto usuarios de TalkBack como personas videntes.
-  - Por ello, **cada pantalla y control nuevo debe cumplir simultáneamente estándares altos de accesibilidad TalkBack y diseño visual moderno**.
+- **Público objetivo y criterio de UI:**
+  - El dueño de la emisora es **persona no vidente y utiliza TalkBack** todos los días; sus oyentes incluyen tanto usuarios de TalkBack como personas videntes.
+  - **Regla importante:** mantener al 100% la accesibilidad técnica interna (`contentDescription`, `heading()`, `LiveRegionMode.Polite`, foco por teclado, `aria-live`), **sin mencionar públicamente** «TalkBack» ni «discapacidad» en textos visibles de la web ni de la app (presentarla como una app de radio moderna para todos).
 
 ---
 
@@ -157,14 +157,15 @@ Pruebas unitarias actuales (`app/src/test/kotlin/com/bahiaradio/online/`):
 
 ## 6. Backlog de próximas mejoras recomendadas
 
-Ordenadas por impacto práctico para los oyentes y accesibilidad:
+Ordenadas por impacto práctico para los oyentes:
 
-- [ ] **Temporizador de apagado (*Sleep Timer*):** 15 / 30 / 45 / 60 min o *«Al terminar esta canción»* desde Ajustes o botón rápido.
-- [ ] **Reconexión automática por cambio de red:** `ConnectivityManager.NetworkCallback` en `RadioPlaybackService` para retomar señal inmediatamente al cambiar entre Wi-Fi y datos móviles.
-- [ ] **Programación semanal nativa:** Integrar `/radio/bahia-radio-online/programacion` dentro de la pestaña **Emisora** con recordatorios locales opcionales.
-- [ ] **Canciones favoritas del oyente:** Guardar títulos locales (DataStore/Room) para consultarlos o volverlos a pedir luego.
-- [ ] **Widget de escritorio (Glance) y Quick Settings Tile:** Encender/pausar Bahía Radio Online con un solo toque desde la pantalla principal o cortina de Android (gran mejora para TalkBack).
-- [ ] **Saludo rápido a cabina por WhatsApp:** Mensaje prellenado con la canción actual hacia `https://wa.me/593998849339`.
-- [ ] **Soporte para Android Auto:** Exponer nodo raíz navegable en `MediaLibraryService` / `MediaSessionService` para reproducción desde el vehículo.
-- [ ] **Aviso de locutor en vivo:** Banner o notificación opcional cuando el campo `locutor` de `/sonando` pase de vacío a activo.
-- [ ] **Limpieza menor opcional:** Eliminar el archivo residual sin usar `app/src/main/kotlin/com/bahiaradio/online/data/DataRepository.kt` si ya no se necesita.
+- [x] **Temporizador de apagado (*Sleep Timer*):** 15 / 30 / 45 / 60 min o *«Al terminar esta canción»* con *fade-out* de 5s (`v1.3.0`).
+- [x] **Reconexión automática por cambio de red:** `ConnectivityManager.NetworkCallback` en `RadioPlaybackService` (`v1.3.0`).
+- [x] **Canciones favoritas del oyente:** Lista local en DataStore con pedido rápido (`v1.3.0`).
+- [x] **Saludo rápido a cabina por WhatsApp:** Mensaje prellenado con la canción actual hacia `https://wa.me/593998849339` (`v1.3.0`).
+- [x] **Aviso de locutor en vivo y sección «Acerca de»:** Banner en pantalla + notificación local inteligente (`LiveDjTransitionTracker` / `LiveDjNotifier`) + hoja «Acerca de» con enlace a `https://bahia-radio-online.vercel.app` y GitHub (`v1.4.0`).
+- [x] **Web oficial en Vercel (`web/`):** Next.js 15 + React 19 + Framer Motion + API Routes en `https://bahia-radio-online.vercel.app` (`v1.4.0`).
+- [x] **Limpieza menor:** Eliminado archivo residual `DataRepository.kt` (`v1.4.0`).
+- [ ] **Widget de escritorio (Glance) y Quick Settings Tile:** Encender/pausar Bahía Radio Online con un solo toque desde la pantalla principal o cortina de Android (`v1.5.0`).
+- [ ] **Programación semanal nativa:** Integrar `/radio/bahia-radio-online/programacion` dentro de la pestaña **Emisora** con recordatorios locales opcionales (`v1.5.0`).
+- [ ] **Soporte para Android Auto:** Exponer nodo raíz navegable en `MediaLibraryService` / `MediaSessionService` para reproducción desde el vehículo (`v1.5.0`).

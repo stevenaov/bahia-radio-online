@@ -55,6 +55,9 @@ class RadioPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
 
     private val fallbackManager = StreamFallbackManager()
+    private val liveDjTracker = LiveDjTransitionTracker()
+    @Volatile
+    private var liveDjAlertsEnabled: Boolean = true
     private var reconnectJob: Job? = null
     private var metadataPollingJob: Job? = null
     private var sleepTimerJob: Job? = null
@@ -116,8 +119,10 @@ class RadioPlaybackService : MediaSessionService() {
             .setCallback(sessionCallback)
             .build()
 
+        val prefsRepo = UserPreferencesRepository(applicationContext)
         serviceScope.launch {
-            val savedPrefs = UserPreferencesRepository(applicationContext).preferencesFlow.first()
+            val savedPrefs = prefsRepo.preferencesFlow.first()
+            liveDjAlertsEnabled = savedPrefs.liveDjAlertsEnabled
             val initialSource = fallbackManager.setPreference(savedPrefs.streamPreference)
             RadioServiceBridge.updateTransport {
                 it.copy(
@@ -131,6 +136,13 @@ class RadioPlaybackService : MediaSessionService() {
             exoPlayer.prepare()
         }
 
+        serviceScope.launch {
+            prefsRepo.preferencesFlow.collect { prefs ->
+                liveDjAlertsEnabled = prefs.liveDjAlertsEnabled
+            }
+        }
+
+        LiveDjNotifier.ensureChannel(applicationContext)
         registerNetworkAutoReconnect()
         startMetadataPolling()
     }
@@ -453,6 +465,12 @@ class RadioPlaybackService : MediaSessionService() {
                         artworkUrl = metadata.artworkUrl,
                         djName = metadata.djName,
                     )
+
+                    // Notify listener when a live host enters the booth (if enabled in Settings)
+                    val announcedDj = liveDjTracker.onPolledDjName(metadata.djName)
+                    if (announcedDj != null && liveDjAlertsEnabled) {
+                        LiveDjNotifier.notifyLiveDj(applicationContext, announcedDj)
+                    }
 
                     // Trigger smooth fade-out if Sleep Timer is set to "Al terminar esta canción"
                     val timer = RadioServiceBridge.sleepTimerStatus.value

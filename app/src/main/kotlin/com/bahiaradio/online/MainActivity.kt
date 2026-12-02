@@ -46,6 +46,7 @@ import com.bahiaradio.online.data.InstallLaunchResult
 import com.bahiaradio.online.data.StationConfig
 import com.bahiaradio.online.ui.RadioTab
 import com.bahiaradio.online.ui.RadioViewModel
+import com.bahiaradio.online.ui.components.AboutBottomSheet
 import com.bahiaradio.online.ui.components.AmbientBackground
 import com.bahiaradio.online.ui.components.FirstLaunchPermissionsDialog
 import com.bahiaradio.online.ui.components.FloatingLiquidMiniPlayer
@@ -166,6 +167,7 @@ private fun BahiaRadioApp(
                     onRemoveFavorite = viewModel::removeFavorite,
                     onOpenUrl = openExternalUrl,
                     onOpenSettings = viewModel::openSettings,
+                    onOpenAbout = viewModel::openAbout,
                 )
             }
         }
@@ -220,13 +222,25 @@ private fun BahiaRadioApp(
                 backdrop = backdrop,
                 onLiquidGlassChanged = viewModel::setLiquidGlassEnabled,
                 onAutoPlayChanged = viewModel::setAutoPlayOnStart,
+                onLiveDjAlertsChanged = viewModel::setLiveDjAlertsEnabled,
                 onStreamPreferenceChanged = viewModel::setStreamPreference,
                 onReconnect = viewModel::reconnectStream,
                 onOpenSleepTimer = viewModel::openSleepTimer,
                 onOpenPermissions = viewModel::openPermissionsDialog,
+                onOpenAbout = viewModel::openAbout,
                 onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
                 onOpenAvailableUpdate = viewModel::openUpdateDialog,
                 onDismiss = viewModel::closeSettings,
+            )
+        }
+
+        // 4b. About & Official Links Sheet
+        if (uiState.isAboutOpen) {
+            AboutBottomSheet(
+                liquidGlassEnabled = uiState.preferences.liquidGlassEnabled,
+                backdrop = backdrop,
+                onOpenUrl = openExternalUrl,
+                onDismiss = viewModel::closeAbout,
             )
         }
 

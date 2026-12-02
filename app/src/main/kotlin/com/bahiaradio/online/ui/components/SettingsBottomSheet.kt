@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
@@ -69,10 +70,12 @@ fun SettingsBottomSheet(
     backdrop: Backdrop,
     onLiquidGlassChanged: (Boolean) -> Unit,
     onAutoPlayChanged: (Boolean) -> Unit,
+    onLiveDjAlertsChanged: (Boolean) -> Unit,
     onStreamPreferenceChanged: (StreamPreference) -> Unit,
     onReconnect: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onOpenAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenAvailableUpdate: () -> Unit,
     onDismiss: () -> Unit,
@@ -113,6 +116,13 @@ fun SettingsBottomSheet(
                 subtitle = "Inicia Bahía Radio Online al abrir la aplicación",
                 checked = preferences.autoPlayOnStart,
                 onCheckedChange = onAutoPlayChanged,
+            )
+
+            AccessibleSwitchRow(
+                title = "Aviso de locutor en vivo",
+                subtitle = "Recibe una notificación cuando un locutor entra a cabina",
+                checked = preferences.liveDjAlertsEnabled,
+                onCheckedChange = onLiveDjAlertsChanged,
             )
 
             Row(
@@ -316,6 +326,26 @@ fun SettingsBottomSheet(
                             availableUpdate != null -> "Instalar versión ${availableUpdate.versionTag}"
                             else -> "Buscar actualizaciones"
                         },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BahiaTextPrimary,
+                    )
+                }
+
+                LiquidGlassPillButton(
+                    onClick = onOpenAbout,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = preferences.liquidGlassEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentDescription = "Abrir Acerca de Bahía Radio Online, web oficial y repositorio",
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = BahiaTextPrimary,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Text(
+                        text = "Acerca de y enlaces oficiales",
                         style = MaterialTheme.typography.labelLarge,
                         color = BahiaTextPrimary,
                     )

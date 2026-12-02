@@ -26,6 +26,7 @@ class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val AUTO_PLAY_ON_START = booleanPreferencesKey("auto_play_on_start")
+        val LIVE_DJ_ALERTS_ENABLED = booleanPreferencesKey("live_dj_alerts_enabled")
         val STREAM_PREFERENCE = stringPreferencesKey("stream_preference")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val FAVORITE_SONGS_JSON = stringPreferencesKey("favorite_songs_json")
@@ -39,6 +40,7 @@ class UserPreferencesRepository(private val context: Context) {
         UserPreferences(
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: true,
             autoPlayOnStart = prefs[Keys.AUTO_PLAY_ON_START] ?: false,
+            liveDjAlertsEnabled = prefs[Keys.LIVE_DJ_ALERTS_ENABLED] ?: true,
             streamPreference = streamPref,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
@@ -63,6 +65,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAutoPlayOnStart(enabled: Boolean) {
         context.radioPreferencesDataStore.edit { prefs ->
             prefs[Keys.AUTO_PLAY_ON_START] = enabled
+        }
+    }
+
+    suspend fun setLiveDjAlertsEnabled(enabled: Boolean) {
+        context.radioPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LIVE_DJ_ALERTS_ENABLED] = enabled
         }
     }
 

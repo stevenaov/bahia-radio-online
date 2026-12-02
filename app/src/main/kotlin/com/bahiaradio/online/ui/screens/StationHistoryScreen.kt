@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -79,6 +81,7 @@ import com.bahiaradio.online.ui.components.LiquidGlassPillButton
 import com.bahiaradio.online.ui.theme.BahiaAccentBlue
 import com.bahiaradio.online.ui.theme.BahiaDeepOcean
 import com.bahiaradio.online.ui.theme.BahiaDivider
+import com.bahiaradio.online.ui.theme.BahiaLiveRed
 import com.bahiaradio.online.ui.theme.BahiaSurfaceElevated
 import com.bahiaradio.online.ui.theme.BahiaTextMuted
 import com.bahiaradio.online.ui.theme.BahiaTextPrimary
@@ -101,6 +104,7 @@ fun StationHistoryScreen(
     onRemoveFavorite: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val liquidGlass = uiState.preferences.liquidGlassEnabled
@@ -209,6 +213,26 @@ fun StationHistoryScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = BahiaTextSecondary,
                     )
+                    if (uiState.metadata.djName.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = null,
+                                tint = BahiaLiveRed,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "En cabina: ${uiState.metadata.djName.trim()}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFFFB3BC),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -524,6 +548,26 @@ fun StationHistoryScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = BahiaTextSecondary,
             )
+            Spacer(modifier = Modifier.height(14.dp))
+            LiquidGlassPillButton(
+                onClick = onOpenAbout,
+                backdrop = backdrop,
+                liquidGlassEnabled = liquidGlass,
+                modifier = Modifier.fillMaxWidth(),
+                contentDescription = "Abrir Acerca de la aplicación, sitio web oficial y GitHub",
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = BahiaTextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "Acerca de y enlaces oficiales",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = BahiaTextPrimary,
+                )
+            }
         }
     }
 }
