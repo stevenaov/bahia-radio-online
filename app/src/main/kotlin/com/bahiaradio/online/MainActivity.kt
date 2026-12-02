@@ -1,19 +1,14 @@
 package com.bahiaradio.online
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -44,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bahiaradio.online.data.AppUpdateManager
@@ -53,9 +47,11 @@ import com.bahiaradio.online.data.StationConfig
 import com.bahiaradio.online.ui.RadioTab
 import com.bahiaradio.online.ui.RadioViewModel
 import com.bahiaradio.online.ui.components.AmbientBackground
+import com.bahiaradio.online.ui.components.FirstLaunchPermissionsDialog
 import com.bahiaradio.online.ui.components.FloatingLiquidMiniPlayer
 import com.bahiaradio.online.ui.components.FloatingLiquidNavBar
 import com.bahiaradio.online.ui.components.SettingsBottomSheet
+import com.bahiaradio.online.ui.components.SleepTimerBottomSheet
 import com.bahiaradio.online.ui.components.SongRequestBottomSheet
 import com.bahiaradio.online.ui.components.UpdateAvailableDialog
 import com.bahiaradio.online.ui.screens.NowPlayingScreen
@@ -88,23 +84,6 @@ private fun BahiaRadioApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-
-    // Request notification permission politely on Android 13+ so the Media3 lockscreen player shows
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val notificationPermissionLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestPermission(),
-            onResult = { },
-        )
-        LaunchedEffect(Unit) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
 
     // Kyant0 Backdrop layer samples the dynamic dark ambient background behind all Liquid Glass controls
     val backdrop = rememberLayerBackdrop()
@@ -169,9 +148,11 @@ private fun BahiaRadioApp(
                     uiState = uiState,
                     backdrop = backdrop,
                     onTogglePlayPause = viewModel::togglePlayPause,
+                    onToggleFavorite = viewModel::toggleCurrentTrackFavorite,
+                    onOpenSleepTimer = viewModel::openSleepTimer,
                     onReconnect = viewModel::reconnectStream,
                     onShare = shareStation,
-                    onRequestSong = viewModel::openSongRequest,
+                    onRequestSong = { viewModel.openSongRequest() },
                     onOpenSettings = viewModel::openSettings,
                 )
 
@@ -181,6 +162,8 @@ private fun BahiaRadioApp(
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onShare = shareStation,
                     onRequestSong = viewModel::openSongRequest,
+                    onToggleFavoriteTrack = viewModel::toggleTrackFavorite,
+                    onRemoveFavorite = viewModel::removeFavorite,
                     onOpenUrl = openExternalUrl,
                     onOpenSettings = viewModel::openSettings,
                 )
@@ -232,19 +215,35 @@ private fun BahiaRadioApp(
             SettingsBottomSheet(
                 preferences = uiState.preferences,
                 activeStream = uiState.activeStream,
+                sleepTimer = uiState.sleepTimer,
                 appUpdate = uiState.appUpdate,
                 backdrop = backdrop,
                 onLiquidGlassChanged = viewModel::setLiquidGlassEnabled,
                 onAutoPlayChanged = viewModel::setAutoPlayOnStart,
                 onStreamPreferenceChanged = viewModel::setStreamPreference,
                 onReconnect = viewModel::reconnectStream,
+                onOpenSleepTimer = viewModel::openSleepTimer,
+                onOpenPermissions = viewModel::openPermissionsDialog,
                 onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
                 onOpenAvailableUpdate = viewModel::openUpdateDialog,
                 onDismiss = viewModel::closeSettings,
             )
         }
 
-        // 5. In-App Native Song Request Sheet
+        // 5. Sleep Timer Bottom Sheet
+        if (uiState.isSleepTimerOpen) {
+            SleepTimerBottomSheet(
+                status = uiState.sleepTimer,
+                liquidGlassEnabled = uiState.preferences.liquidGlassEnabled,
+                backdrop = backdrop,
+                onSelectMinutes = viewModel::setSleepTimerMinutes,
+                onSelectEndOfTrack = viewModel::setSleepTimerEndOfTrack,
+                onCancelTimer = viewModel::cancelSleepTimer,
+                onDismiss = viewModel::closeSleepTimer,
+            )
+        }
+
+        // 6. In-App Native Song Request Sheet
         if (uiState.songRequest.isOpen) {
             SongRequestBottomSheet(
                 state = uiState.songRequest,
@@ -257,8 +256,17 @@ private fun BahiaRadioApp(
             )
         }
 
-        // 6. GitHub Releases In-App Update Dialog
-        if (uiState.appUpdate.isDialogVisible && uiState.appUpdate.availableUpdate != null) {
+        // 7. First-Launch / App Permissions Guided Dialog
+        if (uiState.isPermissionsDialogOpen) {
+            FirstLaunchPermissionsDialog(
+                liquidGlassEnabled = uiState.preferences.liquidGlassEnabled,
+                backdrop = backdrop,
+                onFinished = viewModel::completePermissionsOnboarding,
+            )
+        }
+
+        // 8. GitHub Releases In-App Update Dialog
+        if (uiState.appUpdate.isDialogVisible && uiState.appUpdate.availableUpdate != null && !uiState.isPermissionsDialogOpen) {
             val triggerInstall: (java.io.File) -> Unit = { apkFile ->
                 when (val result = AppUpdateManager.launchApkInstall(context, apkFile)) {
                     InstallLaunchResult.Launched -> {

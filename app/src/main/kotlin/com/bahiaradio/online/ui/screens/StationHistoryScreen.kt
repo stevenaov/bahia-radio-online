@@ -1,6 +1,7 @@
 package com.bahiaradio.online.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -14,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,9 +30,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -39,10 +45,14 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,13 +60,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bahiaradio.online.R
+import com.bahiaradio.online.data.FavoriteSong
 import com.bahiaradio.online.data.HistoryTrack
 import com.bahiaradio.online.data.StationConfig
 import com.bahiaradio.online.ui.RadioUiState
@@ -65,28 +79,34 @@ import com.bahiaradio.online.ui.components.LiquidGlassPillButton
 import com.bahiaradio.online.ui.theme.BahiaAccentBlue
 import com.bahiaradio.online.ui.theme.BahiaDeepOcean
 import com.bahiaradio.online.ui.theme.BahiaDivider
+import com.bahiaradio.online.ui.theme.BahiaSurfaceElevated
 import com.bahiaradio.online.ui.theme.BahiaTextMuted
 import com.bahiaradio.online.ui.theme.BahiaTextPrimary
 import com.bahiaradio.online.ui.theme.BahiaTextSecondary
 import com.kyant.backdrop.Backdrop
 
-/**
- * Station overview & recently played tracklist inspired by the right-hand screen
- * of the user's reference design, keeping Liquid Glass strictly on interactive buttons.
- */
+private enum class StationListMode {
+    RECENT,
+    FAVORITES,
+}
+
 @Composable
 fun StationHistoryScreen(
     uiState: RadioUiState,
     backdrop: Backdrop,
     onTogglePlayPause: () -> Unit,
     onShare: () -> Unit,
-    onRequestSong: () -> Unit,
+    onRequestSong: (String?) -> Unit,
+    onToggleFavoriteTrack: (title: String, artist: String) -> Unit,
+    onRemoveFavorite: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val liquidGlass = uiState.preferences.liquidGlassEnabled
     val currentTitleNormalized = uiState.metadata.currentTrack?.title?.lowercase().orEmpty()
+    val favoriteKeys = uiState.favorites.mapTo(HashSet()) { it.key }
+    var listMode by rememberSaveable { mutableStateOf(StationListMode.RECENT) }
 
     LazyColumn(
         modifier = modifier
@@ -96,7 +116,7 @@ fun StationHistoryScreen(
             start = 24.dp,
             end = 24.dp,
             top = 12.dp,
-            bottom = 188.dp, // Clearance for floating Liquid Glass mini-player + floating nav bar
+            bottom = 188.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -134,7 +154,7 @@ fun StationHistoryScreen(
             }
         }
 
-        // Station Hero Header (Logo + Name + Slogan + Active Stream)
+        // Station Hero Header
         item {
             Row(
                 modifier = Modifier
@@ -193,7 +213,7 @@ fun StationHistoryScreen(
             }
         }
 
-        // Dual Primary Liquid Glass Action Buttons (mirrors Play + Shuffle in reference)
+        // Dual Primary Liquid Glass Action Buttons
         item {
             Row(
                 modifier = Modifier
@@ -259,20 +279,25 @@ fun StationHistoryScreen(
             }
         }
 
-        // Secondary Liquid Glass Community Buttons (WhatsApp, Pedir canción, Facebook)
+        // Secondary Liquid Glass Community Buttons (Saludo WhatsApp, Pedir canción, Facebook)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 LiquidGlassPillButton(
-                    onClick = { onOpenUrl(StationConfig.WHATSAPP_URL) },
+                    onClick = {
+                        val greetingUrl = StationConfig.buildWhatsAppGreetingUrl(
+                            uiState.metadata.currentTrack?.displayLine,
+                        )
+                        onOpenUrl(greetingUrl)
+                    },
                     backdrop = backdrop,
                     liquidGlassEnabled = liquidGlass,
                     modifier = Modifier.weight(1f),
                     horizontalPadding = 12.dp,
                     minHeight = 48.dp,
-                    contentDescription = "Escribir a Bahía Radio Online por WhatsApp",
+                    contentDescription = "Enviar saludo a cabina de Bahía Radio Online por WhatsApp",
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_whatsapp),
@@ -281,7 +306,7 @@ fun StationHistoryScreen(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "WhatsApp",
+                        text = "Saludo",
                         style = MaterialTheme.typography.labelMedium,
                         color = BahiaTextPrimary,
                         maxLines = 1,
@@ -289,7 +314,7 @@ fun StationHistoryScreen(
                 }
 
                 LiquidGlassPillButton(
-                    onClick = onRequestSong,
+                    onClick = { onRequestSong(null) },
                     backdrop = backdrop,
                     liquidGlassEnabled = liquidGlass,
                     modifier = Modifier.weight(1f),
@@ -373,44 +398,112 @@ fun StationHistoryScreen(
             }
         }
 
-        // Tracklist Section Heading
+        // Segmented switcher: Recientes vs Mis favoritas
         item {
             Spacer(modifier = Modifier.height(6.dp))
             HorizontalDivider(color = BahiaDivider)
             Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "Lo último que sonó",
-                style = MaterialTheme.typography.titleLarge,
-                color = BahiaTextPrimary,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
 
-        if (uiState.history.isEmpty()) {
-            item {
-                Text(
-                    text = "Cargando historial reciente de la emisora…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = BahiaTextMuted,
-                    modifier = Modifier.padding(vertical = 8.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .background(BahiaSurfaceElevated)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SegmentTab(
+                    label = "Lo último",
+                    isSelected = listMode == StationListMode.RECENT,
+                    onClick = { listMode = StationListMode.RECENT },
+                    modifier = Modifier.weight(1f),
+                )
+                SegmentTab(
+                    label = if (uiState.favorites.isEmpty()) {
+                        "Favoritas"
+                    } else {
+                        "Favoritas (${uiState.favorites.size})"
+                    },
+                    isSelected = listMode == StationListMode.FAVORITES,
+                    onClick = { listMode = StationListMode.FAVORITES },
+                    modifier = Modifier.weight(1f),
                 )
             }
-        } else {
-            itemsIndexed(
-                items = uiState.history,
-                key = { idx, track -> "${idx}_${track.raw}" },
-            ) { idx, track ->
-                val isCurrentTrack = idx == 0 && currentTitleNormalized.isNotBlank() &&
-                    track.title.lowercase().contains(currentTitleNormalized.take(14))
+        }
 
-                HistoryTrackRow(
-                    number = idx + 1,
-                    track = track,
-                    isCurrentlyPlaying = isCurrentTrack,
-                    isAudioPlaying = uiState.isPlaying,
-                    accentColor = uiState.dynamicColors.accent,
-                    modifier = Modifier.animateItem(),
-                )
+        if (listMode == StationListMode.RECENT) {
+            if (uiState.history.isEmpty()) {
+                item {
+                    Text(
+                        text = "Cargando historial reciente de la emisora…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BahiaTextMuted,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = uiState.history,
+                    key = { idx, track -> "hist_${idx}_${track.raw}" },
+                ) { idx, track ->
+                    val isCurrentTrack = idx == 0 && currentTitleNormalized.isNotBlank() &&
+                        track.title.lowercase().contains(currentTitleNormalized.take(14))
+                    val isFav = FavoriteSong.keyFor(track.title, track.artist) in favoriteKeys
+
+                    HistoryTrackRow(
+                        number = idx + 1,
+                        track = track,
+                        isCurrentlyPlaying = isCurrentTrack,
+                        isAudioPlaying = uiState.isPlaying,
+                        isFavorite = isFav,
+                        accentColor = uiState.dynamicColors.accent,
+                        onToggleFavorite = { onToggleFavoriteTrack(track.title, track.artist) },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
+        } else {
+            if (uiState.favorites.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            tint = BahiaTextMuted,
+                            modifier = Modifier.size(32.dp),
+                        )
+                        Text(
+                            text = "Aún no tienes canciones favoritas",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = BahiaTextPrimary,
+                        )
+                        Text(
+                            text = "Toca el corazón en el reproductor o en el historial para guardar tus canciones preferidas.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = BahiaTextSecondary,
+                        )
+                    }
+                }
+            } else {
+                items(
+                    items = uiState.favorites,
+                    key = { fav -> "fav_${fav.key}" },
+                ) { favorite ->
+                    FavoriteTrackRow(
+                        favorite = favorite,
+                        backdrop = backdrop,
+                        liquidGlassEnabled = liquidGlass,
+                        onRequestThisSong = { onRequestSong(favorite.title) },
+                        onRemove = { onRemoveFavorite(favorite.key) },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
             }
         }
 
@@ -436,12 +529,51 @@ fun StationHistoryScreen(
 }
 
 @Composable
+private fun SegmentTab(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg by animateColorAsState(
+        targetValue = if (isSelected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+        label = "segmentBg",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (isSelected) BahiaTextPrimary else BahiaTextMuted,
+        label = "segmentText",
+    )
+
+    Box(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .semantics(mergeDescendants = true) {
+                role = Role.Tab
+                selected = isSelected
+            }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = textColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun HistoryTrackRow(
     number: Int,
     track: HistoryTrack,
     isCurrentlyPlaying: Boolean,
     isAudioPlaying: Boolean,
+    isFavorite: Boolean,
     accentColor: Color,
+    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val rowBg = if (isCurrentlyPlaying) {
@@ -471,57 +603,145 @@ private fun HistoryTrackRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(rowBg)
-            .semantics(mergeDescendants = true) {
-                contentDescription = if (isCurrentlyPlaying) {
-                    "Sonando ahora: ${track.title} de ${track.artist}"
-                } else {
-                    "Canción $number: ${track.title} de ${track.artist}"
-                }
-            }
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier.width(34.dp),
-            contentAlignment = Alignment.CenterStart,
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = if (isCurrentlyPlaying) {
+                        "Sonando ahora: ${track.title} de ${track.artist}"
+                    } else {
+                        "Canción $number: ${track.title} de ${track.artist}"
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isCurrentlyPlaying) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .graphicsLayer {
-                            scaleX = eqScale
-                            scaleY = eqScale
-                        },
-                )
-            } else {
+            Box(
+                modifier = Modifier.width(34.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (isCurrentlyPlaying) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer {
+                                scaleX = eqScale
+                                scaleY = eqScale
+                            },
+                    )
+                } else {
+                    Text(
+                        text = "%02d".format(number),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BahiaTextMuted,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "%02d".format(number),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = BahiaTextMuted,
-                    fontWeight = FontWeight.Medium,
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (isCurrentlyPlaying) BahiaTextPrimary else BahiaTextPrimary.copy(alpha = 0.92f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = track.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BahiaTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
 
-        Column(modifier = Modifier.weight(1f)) {
+        IconButton(onClick = onToggleFavorite) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = if (isFavorite) {
+                    "Quitar ${track.title} de favoritas"
+                } else {
+                    "Guardar ${track.title} en favoritas"
+                },
+                tint = if (isFavorite) Color(0xFFFF4D6D) else BahiaTextMuted,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FavoriteTrackRow(
+    favorite: FavoriteSong,
+    backdrop: Backdrop,
+    liquidGlassEnabled: Boolean,
+    onRequestThisSong: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Favorita: ${favorite.title}, de ${favorite.artist}"
+                },
+        ) {
             Text(
-                text = track.title,
+                text = favorite.title,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrentlyPlaying) BahiaTextPrimary else BahiaTextPrimary.copy(alpha = 0.92f),
+                color = BahiaTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = track.artist,
+                text = favorite.artist,
                 style = MaterialTheme.typography.bodyMedium,
                 color = BahiaTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        LiquidGlassPillButton(
+            onClick = onRequestThisSong,
+            backdrop = backdrop,
+            liquidGlassEnabled = liquidGlassEnabled,
+            tint = BahiaAccentBlue,
+            horizontalPadding = 12.dp,
+            minHeight = 38.dp,
+            contentDescription = "Buscar y pedir ${favorite.title} en la emisora",
+        ) {
+            Text(
+                text = "Pedir",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+            )
+        }
+
+        IconButton(onClick = onRemove) {
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "Quitar ${favorite.title} de favoritas",
+                tint = BahiaTextMuted,
+                modifier = Modifier.size(20.dp),
             )
         }
     }

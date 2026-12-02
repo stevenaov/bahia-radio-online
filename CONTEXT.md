@@ -9,7 +9,8 @@ Documento de contexto técnico, visual y de producto para continuar el desarroll
 - **Aplicación:** Bahía Radio Online (*«Siempre contigo»*)
 - **Application ID / Namespace:** `com.bahiaradio.online`
 - **Repositorio público:** `https://github.com/stevenaov/bahia-radio-online`
-- **Versión actual publicada:** `v1.2.1` (`versionCode = 4`, Release firmado en GitHub Releases)
+- **Versión actual publicada:** `v1.3.0` (`versionCode = 5`, Release firmado en GitHub Releases)
+- **Plan de futuras versiones:** ver `ROADMAP.md` (`v1.4.0` y `v1.5.0`)
 - **Convención de commits:** escribir **siempre los mensajes de commit en español**.
 - **Público objetivo crítico:**
   - El dueño de la emisora es **persona no vidente y utiliza TalkBack** todos los días.

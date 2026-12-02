@@ -115,6 +115,29 @@ class RadioPlayerController(
         )
     }
 
+    fun setSleepTimerMinutes(minutes: Int) {
+        val c = controller ?: return
+        val args = Bundle().apply {
+            putInt(RadioServiceCommands.EXTRA_SLEEP_MINUTES, minutes)
+        }
+        c.sendCustomCommand(
+            SessionCommand(RadioServiceCommands.ACTION_SET_SLEEP_TIMER, Bundle.EMPTY),
+            args,
+        )
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        setSleepTimerMinutes(RadioServiceCommands.SLEEP_END_OF_TRACK)
+    }
+
+    fun cancelSleepTimer() {
+        val c = controller ?: return
+        c.sendCustomCommand(
+            SessionCommand(RadioServiceCommands.ACTION_CANCEL_SLEEP_TIMER, Bundle.EMPTY),
+            Bundle.EMPTY,
+        )
+    }
+
     private fun syncState() {
         val c = controller ?: return
         val playbackState = c.playbackState

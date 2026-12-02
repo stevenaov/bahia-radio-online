@@ -1,6 +1,8 @@
 package com.bahiaradio.online.data
 
 import androidx.media3.common.MimeTypes
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 object StationConfig {
     const val STATION_NAME = "Bahía Radio Online"
@@ -31,6 +33,16 @@ object StationConfig {
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     const val GITHUB_RELEASES_URL =
         "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
+
+    fun buildWhatsAppGreetingUrl(currentSong: String?): String {
+        val message = if (!currentSong.isNullOrBlank()) {
+            "¡Hola Bahía Radio Online! Estoy escuchando \"$currentSong\" desde la app oficial y quiero enviar un saludo:"
+        } else {
+            "¡Hola Bahía Radio Online! Les escribo desde la app oficial para enviar un saludo a cabina:"
+        }
+        val encoded = URLEncoder.encode(message, StandardCharsets.UTF_8.name())
+        return "$WHATSAPP_URL?text=$encoded"
+    }
 }
 
 enum class StreamSource(

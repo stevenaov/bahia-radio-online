@@ -38,6 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -97,6 +100,8 @@ fun NowPlayingScreen(
     uiState: RadioUiState,
     backdrop: Backdrop,
     onTogglePlayPause: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onReconnect: () -> Unit,
     onShare: () -> Unit,
     onRequestSong: () -> Unit,
@@ -293,58 +298,125 @@ fun NowPlayingScreen(
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        // Unified Now Playing block for TalkBack (mergeDescendants + Polite liveRegion, no rigid card box)
-        Column(
+        // Unified Now Playing Row: Favorite (left) | Title & Artist (center, TalkBack merged) | Sleep Timer (right)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     alpha = controlsProgress
                     translationY = (1f - controlsProgress) * 14.dp.toPx()
-                }
-                .semantics(mergeDescendants = true) {
-                    liveRegion = LiveRegionMode.Polite
-                    contentDescription = talkBackNowPlayingDescription
                 },
-            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AnimatedContent(
-                targetState = displayTitle to displayArtist,
-                transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(220)) },
-                label = "trackTextTransition",
-            ) { (title, artist) ->
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = BahiaTextPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = artist,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = BahiaTextSecondary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            val isFavorite = uiState.isCurrentTrackFavorite
+            val canFavorite = currentTrack != null
+
+            LiquidGlassIconButton(
+                onClick = { if (canFavorite) onToggleFavorite() },
+                backdrop = backdrop,
+                liquidGlassEnabled = liquidGlass,
+                size = 40.dp,
+                tint = if (isFavorite) BahiaLiveRed else Color.Unspecified,
+                contentDescription = if (isFavorite) {
+                    "Quitar $displayTitle de canciones favoritas"
+                } else {
+                    "Guardar $displayTitle en canciones favoritas"
+                },
+                stateDescription = if (isFavorite) "En favoritas" else "No guardada",
+            ) {
+                AnimatedContent(
+                    targetState = isFavorite,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.72f, animationSpec = tween(180)))
+                            .togetherWith(
+                                fadeOut(tween(140)) + scaleOut(targetScale = 0.72f, animationSpec = tween(140)),
+                            )
+                    },
+                    label = "favoriteIconMorph",
+                ) { fav ->
+                    Icon(
+                        imageVector = if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = null,
+                        tint = if (fav) Color(0xFFFF4D6D) else BahiaTextSecondary,
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }
 
-            if (uiState.statusNotice != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = uiState.statusNotice,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = uiState.dynamicColors.accent,
-                    textAlign = TextAlign.Center,
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                        contentDescription = talkBackNowPlayingDescription
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                AnimatedContent(
+                    targetState = displayTitle to displayArtist,
+                    transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(220)) },
+                    label = "trackTextTransition",
+                ) { (title, artist) ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = BahiaTextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = artist,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = BahiaTextSecondary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            val timerActive = uiState.sleepTimer.isActive
+            LiquidGlassIconButton(
+                onClick = onOpenSleepTimer,
+                backdrop = backdrop,
+                liquidGlassEnabled = liquidGlass,
+                size = 40.dp,
+                tint = if (timerActive) BahiaAccentBlue else Color.Unspecified,
+                contentDescription = if (timerActive) {
+                    "Temporizador de apagado activo: ${uiState.sleepTimer.formattedBadge()}"
+                } else {
+                    "Abrir temporizador de apagado"
+                },
+                stateDescription = if (timerActive) "Activo" else "Desactivado",
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bedtime,
+                    contentDescription = null,
+                    tint = if (timerActive) Color.White else BahiaTextSecondary,
+                    modifier = Modifier.size(19.dp),
                 )
             }
+        }
+
+        if (uiState.statusNotice != null || uiState.sleepTimer.isActive) {
+            Spacer(modifier = Modifier.height(8.dp))
+            val infoLine = uiState.statusNotice
+                ?: "Temporizador activo • ${uiState.sleepTimer.formattedBadge()}"
+            Text(
+                text = infoLine,
+                style = MaterialTheme.typography.labelMedium,
+                color = uiState.dynamicColors.accent,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))

@@ -15,9 +15,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.bahiaradio.online.data.StreamPreference
 import com.bahiaradio.online.data.StreamSource
 import com.bahiaradio.online.data.UserPreferences
+import com.bahiaradio.online.player.SleepTimerStatus
 import com.bahiaradio.online.ui.AppUpdateUiState
 import com.bahiaradio.online.ui.theme.BahiaAccentBlue
 import com.bahiaradio.online.ui.theme.BahiaDivider
@@ -61,12 +64,15 @@ import com.kyant.backdrop.Backdrop
 fun SettingsBottomSheet(
     preferences: UserPreferences,
     activeStream: StreamSource,
+    sleepTimer: SleepTimerStatus,
     appUpdate: AppUpdateUiState,
     backdrop: Backdrop,
     onLiquidGlassChanged: (Boolean) -> Unit,
     onAutoPlayChanged: (Boolean) -> Unit,
     onStreamPreferenceChanged: (StreamPreference) -> Unit,
     onReconnect: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onOpenPermissions: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenAvailableUpdate: () -> Unit,
     onDismiss: () -> Unit,
@@ -108,6 +114,60 @@ fun SettingsBottomSheet(
                 checked = preferences.autoPlayOnStart,
                 onCheckedChange = onAutoPlayChanged,
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                LiquidGlassPillButton(
+                    onClick = onOpenSleepTimer,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = preferences.liquidGlassEnabled,
+                    tint = if (sleepTimer.isActive) BahiaAccentBlue else Color.Unspecified,
+                    modifier = Modifier.weight(1f),
+                    horizontalPadding = 12.dp,
+                    contentDescription = if (sleepTimer.isActive) {
+                        "Temporizador activo: ${sleepTimer.formattedBadge()}"
+                    } else {
+                        "Configurar temporizador de apagado"
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bedtime,
+                        contentDescription = null,
+                        tint = BahiaTextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (sleepTimer.isActive) sleepTimer.formattedBadge() else "Temporizador",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = BahiaTextPrimary,
+                        maxLines = 1,
+                    )
+                }
+
+                LiquidGlassPillButton(
+                    onClick = onOpenPermissions,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = preferences.liquidGlassEnabled,
+                    modifier = Modifier.weight(1f),
+                    horizontalPadding = 12.dp,
+                    contentDescription = "Revisar permisos de la aplicación",
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Security,
+                        contentDescription = null,
+                        tint = BahiaTextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Permisos",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = BahiaTextPrimary,
+                        maxLines = 1,
+                    )
+                }
+            }
 
             HorizontalDivider(color = BahiaDivider)
 

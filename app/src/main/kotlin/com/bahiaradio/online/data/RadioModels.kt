@@ -89,8 +89,30 @@ enum class StreamPreference(val label: String, val description: String) {
     HTTPS_MP3_ONLY("MP3 por puerto 443", "Compatible con redes Wi-Fi corporativas"),
 }
 
+@Serializable
+data class FavoriteSong(
+    val key: String,
+    val title: String,
+    val artist: String,
+    val savedAtMs: Long = 0L,
+) {
+    val searchQuery: String
+        get() = if (artist.isNotBlank() && artist != StationConfig.STATION_NAME) {
+            "$artist $title"
+        } else {
+            title
+        }
+
+    companion object {
+        fun keyFor(title: String, artist: String): String {
+            return "${title.trim().lowercase()}|${artist.trim().lowercase()}"
+        }
+    }
+}
+
 data class UserPreferences(
     val liquidGlassEnabled: Boolean = true,
     val autoPlayOnStart: Boolean = false,
     val streamPreference: StreamPreference = StreamPreference.AUTO,
+    val onboardingCompleted: Boolean = false,
 )

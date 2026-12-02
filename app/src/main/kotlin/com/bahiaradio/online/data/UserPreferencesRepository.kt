@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.radioPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "bahia_radio_preferences",
@@ -16,10 +18,17 @@ private val Context.radioPreferencesDataStore: DataStore<Preferences> by prefere
 
 class UserPreferencesRepository(private val context: Context) {
 
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
     private object Keys {
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val AUTO_PLAY_ON_START = booleanPreferencesKey("auto_play_on_start")
         val STREAM_PREFERENCE = stringPreferencesKey("stream_preference")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val FAVORITE_SONGS_JSON = stringPreferencesKey("favorite_songs_json")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.radioPreferencesDataStore.data.map { prefs ->
@@ -31,7 +40,18 @@ class UserPreferencesRepository(private val context: Context) {
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: true,
             autoPlayOnStart = prefs[Keys.AUTO_PLAY_ON_START] ?: false,
             streamPreference = streamPref,
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
+    }
+
+    val favoritesFlow: Flow<List<FavoriteSong>> = context.radioPreferencesDataStore.data.map { prefs ->
+        val raw = prefs[Keys.FAVORITE_SONGS_JSON].orEmpty()
+        if (raw.isBlank()) {
+            emptyList()
+        } else {
+            runCatching { json.decodeFromString<List<FavoriteSong>>(raw) }
+                .getOrDefault(emptyList())
+        }
     }
 
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {
@@ -49,6 +69,52 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setStreamPreference(preference: StreamPreference) {
         context.radioPreferencesDataStore.edit { prefs ->
             prefs[Keys.STREAM_PREFERENCE] = preference.name
+        }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.radioPreferencesDataStore.edit { prefs ->
+            prefs[Keys.ONBOARDING_COMPLETED] = completed
+        }
+    }
+
+    suspend fun toggleFavorite(title: String, artist: String) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank() || cleanTitle.equals(StationConfig.STATION_NAME, ignoreCase = true)) return
+        val cleanArtist = artist.trim().ifBlank { StationConfig.STATION_NAME }
+        val key = FavoriteSong.keyFor(cleanTitle, cleanArtist)
+
+        context.radioPreferencesDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_SONGS_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { json.decodeFromString<List<FavoriteSong>>(it) }.getOrNull() }
+                .orEmpty()
+
+            val updated = if (current.any { it.key == key }) {
+                current.filterNot { it.key == key }
+            } else {
+                listOf(
+                    FavoriteSong(
+                        key = key,
+                        title = cleanTitle,
+                        artist = cleanArtist,
+                        savedAtMs = System.currentTimeMillis(),
+                    ),
+                ) + current.take(99)
+            }
+
+            prefs[Keys.FAVORITE_SONGS_JSON] = json.encodeToString(updated)
+        }
+    }
+
+    suspend fun removeFavorite(key: String) {
+        context.radioPreferencesDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_SONGS_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { json.decodeFromString<List<FavoriteSong>>(it) }.getOrNull() }
+                .orEmpty()
+            val updated = current.filterNot { it.key == key }
+            prefs[Keys.FAVORITE_SONGS_JSON] = json.encodeToString(updated)
         }
     }
 }

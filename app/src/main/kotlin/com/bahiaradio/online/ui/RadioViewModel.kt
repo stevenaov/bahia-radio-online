@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.bahiaradio.online.BuildConfig
 import com.bahiaradio.online.data.AppUpdateInfo
 import com.bahiaradio.online.data.AppUpdateManager
+import com.bahiaradio.online.data.FavoriteSong
 import com.bahiaradio.online.data.HistoryTrack
 import com.bahiaradio.online.data.LiveMetadata
 import com.bahiaradio.online.data.RadioRepository
@@ -21,6 +22,8 @@ import com.bahiaradio.online.player.PlayerConnectionState
 import com.bahiaradio.online.player.RadioPlayerController
 import com.bahiaradio.online.player.RadioServiceBridge
 import com.bahiaradio.online.player.ServiceTransportStatus
+import com.bahiaradio.online.player.SleepTimerStatus
+import com.bahiaradio.online.ui.components.readAppPermissionsStatus
 import com.bahiaradio.online.ui.theme.DynamicBackdropColors
 import com.bahiaradio.online.ui.theme.DynamicPaletteExtractor
 import java.io.File
@@ -75,14 +78,25 @@ data class RadioUiState(
     val activeStream: StreamSource = StreamSource.DIRECT,
     val statusNotice: String? = null,
     val metadata: LiveMetadata = LiveMetadata(),
+    val sleepTimer: SleepTimerStatus = SleepTimerStatus(),
     val estimatedElapsedSeconds: Int = 0,
     val history: List<HistoryTrack> = emptyList(),
+    val favorites: List<FavoriteSong> = emptyList(),
     val preferences: UserPreferences = UserPreferences(),
     val dynamicColors: DynamicBackdropColors = DynamicBackdropColors(),
     val isSettingsOpen: Boolean = false,
+    val isSleepTimerOpen: Boolean = false,
+    val isPermissionsDialogOpen: Boolean = false,
     val songRequest: SongRequestUiState = SongRequestUiState(),
     val appUpdate: AppUpdateUiState = AppUpdateUiState(),
-)
+) {
+    val isCurrentTrackFavorite: Boolean
+        get() {
+            val current = metadata.currentTrack ?: return false
+            val key = FavoriteSong.keyFor(current.title, current.artist)
+            return favorites.any { it.key == key }
+        }
+}
 
 class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -91,36 +105,54 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     private val selectedTab = MutableStateFlow(RadioTab.LIVE)
     private val isSettingsOpen = MutableStateFlow(false)
+    private val isSleepTimerOpen = MutableStateFlow(false)
+    private val isPermissionsDialogOpen = MutableStateFlow(false)
     private val songRequestState = MutableStateFlow(SongRequestUiState())
     private val appUpdateState = MutableStateFlow(AppUpdateUiState())
     private val historyTracks = MutableStateFlow<List<HistoryTrack>>(emptyList())
     private val dynamicColors = MutableStateFlow(DynamicBackdropColors())
     private val tickerElapsedMs = MutableStateFlow(SystemClock.elapsedRealtime())
 
+    private val modalsFlow = combine(
+        selectedTab,
+        isSettingsOpen,
+        isSleepTimerOpen,
+        isPermissionsDialogOpen,
+        songRequestState,
+    ) { tab, settings, sleepOpen, permsOpen, reqState ->
+        ModalUiBundle(tab, settings, sleepOpen, permsOpen, reqState)
+    }
+
+    private val catalogFlow = combine(
+        historyTracks,
+        prefsRepo.favoritesFlow,
+        RadioServiceBridge.sleepTimerStatus,
+        dynamicColors,
+        tickerElapsedMs,
+    ) { hist, favs, sleepStatus, colors, nowMs ->
+        CatalogUiBundle(hist, favs, sleepStatus, colors, nowMs)
+    }
+
     val uiState: StateFlow<RadioUiState> = combine(
-        playerController.state,
-        RadioServiceBridge.transportStatus,
-        RadioServiceBridge.liveMetadata,
-        prefsRepo.preferencesFlow,
         combine(
-            selectedTab,
-            isSettingsOpen,
-            songRequestState,
-            appUpdateState,
-            combine(historyTracks, dynamicColors, tickerElapsedMs) { hist, colors, nowMs ->
-                Triple(hist, colors, nowMs)
-            },
-        ) { tab, settings, reqState, updState, (hist, colors, nowMs) ->
-            UiExtras(tab, settings, reqState, updState, hist, colors, nowMs)
+            playerController.state,
+            RadioServiceBridge.transportStatus,
+            RadioServiceBridge.liveMetadata,
+        ) { player, transport, metadata ->
+            Triple(player, transport, metadata)
         },
-    ) { player: PlayerConnectionState,
-        transport: ServiceTransportStatus,
-        metadata: LiveMetadata,
+        prefsRepo.preferencesFlow,
+        modalsFlow,
+        catalogFlow,
+        appUpdateState,
+    ) { (player, transport, metadata): Triple<PlayerConnectionState, ServiceTransportStatus, LiveMetadata>,
         prefs: UserPreferences,
-        extras: UiExtras ->
+        modals: ModalUiBundle,
+        catalog: CatalogUiBundle,
+        updState: AppUpdateUiState ->
 
         val deltaSeconds = if (metadata.fetchedAtElapsedRealtimeMs > 0L && metadata.durationSeconds > 0) {
-            ((extras.nowMs - metadata.fetchedAtElapsedRealtimeMs) / 1000L).toInt().coerceAtLeast(0)
+            ((catalog.nowMs - metadata.fetchedAtElapsedRealtimeMs) / 1000L).toInt().coerceAtLeast(0)
         } else {
             0
         }
@@ -131,20 +163,24 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         RadioUiState(
-            selectedTab = extras.tab,
+            selectedTab = modals.tab,
             isPlaying = player.isPlaying,
             isBuffering = player.isBuffering || transport.isReconnecting,
             isConnected = player.isConnected,
             activeStream = transport.activeStream,
             statusNotice = transport.statusNotice,
             metadata = metadata,
+            sleepTimer = catalog.sleepTimer,
             estimatedElapsedSeconds = computedElapsed,
-            history = extras.history,
+            history = catalog.history,
+            favorites = catalog.favorites,
             preferences = prefs,
-            dynamicColors = if (prefs.liquidGlassEnabled) extras.colors else DynamicBackdropColors(),
-            isSettingsOpen = extras.settingsOpen,
-            songRequest = extras.songRequest,
-            appUpdate = extras.appUpdate,
+            dynamicColors = if (prefs.liquidGlassEnabled) catalog.colors else DynamicBackdropColors(),
+            isSettingsOpen = modals.settingsOpen,
+            isSleepTimerOpen = modals.sleepTimerOpen,
+            isPermissionsDialogOpen = modals.permissionsOpen,
+            songRequest = modals.songRequest,
+            appUpdate = updState,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -156,6 +192,16 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val initialPrefs = prefsRepo.preferencesFlow.first()
             playerController.connect(autoPlayIfRequested = initialPrefs.autoPlayOnStart)
+
+            // Show clean first-launch permissions assistant once if any recommended permission is pending
+            if (!initialPrefs.onboardingCompleted) {
+                val permStatus = readAppPermissionsStatus(getApplication())
+                if (permStatus.allGranted) {
+                    prefsRepo.setOnboardingCompleted(true)
+                } else {
+                    isPermissionsDialogOpen.value = true
+                }
+            }
         }
 
         viewModelScope.launch {
@@ -166,7 +212,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
         // Silent background check for a newer GitHub Release after initial launch settles
         viewModelScope.launch {
-            delay(2_500L)
+            delay(2_800L)
             checkForUpdates(manual = false)
         }
 
@@ -212,13 +258,69 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         isSettingsOpen.value = false
     }
 
-    fun openSongRequest() {
+    fun openSleepTimer() {
+        isSettingsOpen.value = false
+        isSleepTimerOpen.value = true
+    }
+
+    fun closeSleepTimer() {
+        isSleepTimerOpen.value = false
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        playerController.setSleepTimerMinutes(minutes)
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        playerController.setSleepTimerEndOfTrack()
+    }
+
+    fun cancelSleepTimer() {
+        playerController.cancelSleepTimer()
+    }
+
+    fun openPermissionsDialog() {
+        isSettingsOpen.value = false
+        isPermissionsDialogOpen.value = true
+    }
+
+    fun completePermissionsOnboarding() {
+        isPermissionsDialogOpen.value = false
+        viewModelScope.launch {
+            prefsRepo.setOnboardingCompleted(true)
+        }
+    }
+
+    fun toggleCurrentTrackFavorite() {
+        val track = RadioServiceBridge.liveMetadata.value.currentTrack ?: return
+        viewModelScope.launch {
+            prefsRepo.toggleFavorite(track.title, track.artist)
+        }
+    }
+
+    fun toggleTrackFavorite(title: String, artist: String) {
+        viewModelScope.launch {
+            prefsRepo.toggleFavorite(title, artist)
+        }
+    }
+
+    fun removeFavorite(key: String) {
+        viewModelScope.launch {
+            prefsRepo.removeFavorite(key)
+        }
+    }
+
+    fun openSongRequest(prefillQuery: String? = null) {
         songRequestState.update {
             it.copy(
                 isOpen = true,
+                query = prefillQuery ?: it.query,
                 feedbackMessage = null,
                 feedbackIsError = false,
             )
+        }
+        if (!prefillQuery.isNullOrBlank()) {
+            searchSongCatalog()
         }
     }
 
@@ -422,12 +524,18 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
-    private data class UiExtras(
+    private data class ModalUiBundle(
         val tab: RadioTab,
         val settingsOpen: Boolean,
+        val sleepTimerOpen: Boolean,
+        val permissionsOpen: Boolean,
         val songRequest: SongRequestUiState,
-        val appUpdate: AppUpdateUiState,
+    )
+
+    private data class CatalogUiBundle(
         val history: List<HistoryTrack>,
+        val favorites: List<FavoriteSong>,
+        val sleepTimer: SleepTimerStatus,
         val colors: DynamicBackdropColors,
         val nowMs: Long,
     )
