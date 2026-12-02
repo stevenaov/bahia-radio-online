@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
 :root {
+  --font-poster: "Anton", Impact, sans-serif;
+  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+  --font-body: "Hanken Grotesk", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --bg: #1a0f0d;
   --bg-elevated: #251613;
   --bg-card: #2c1a16;
