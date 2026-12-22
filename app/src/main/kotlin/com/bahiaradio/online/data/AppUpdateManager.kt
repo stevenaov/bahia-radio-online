@@ -9,10 +9,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -92,9 +95,9 @@ object VersionComparator {
 object AppUpdateManager {
 
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        RadioRepository.sharedHttpClient.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
@@ -107,9 +110,34 @@ object AppUpdateManager {
         }
     }
 
+    fun sanitizeApkFileName(rawName: String): String {
+        val base = File(rawName.trim()).name
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('.')
+        val safe = if (base.isBlank()) "bahia-radio-update.apk" else base
+        return if (safe.endsWith(".apk", ignoreCase = true)) safe else "$safe.apk"
+    }
+
+    fun cleanupStaleApks(context: Context, currentVersionName: String) {
+        val updatesDir = File(context.cacheDir, "updates")
+        if (!updatesDir.exists()) return
+        updatesDir.listFiles()?.forEach { file ->
+            if (file.name.endsWith(".part") || file.name.endsWith(".tmp")) {
+                runCatching { file.delete() }
+                return@forEach
+            }
+            val versionMatch = Regex("v?(\\d+(?:\\.\\d+)+)").find(file.name)?.groupValues?.getOrNull(1)
+            val isStale = versionMatch == null || !VersionComparator.isNewer(versionMatch, currentVersionName)
+            if (isStale) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
     suspend fun checkForUpdate(currentVersionName: String): UpdateCheckOutcome = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(StationConfig.GITHUB_LATEST_RELEASE_API)
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "BahiaRadioOnline-Android/$currentVersionName")
             .build()
@@ -152,7 +180,7 @@ object AppUpdateManager {
                             "Mejoras de estabilidad, audio y experiencia de uso."
                         },
                         apkDownloadUrl = apkAsset.browserDownloadUrl,
-                        apkFileName = apkAsset.name,
+                        apkFileName = sanitizeApkFileName(apkAsset.name),
                         apkSizeBytes = apkAsset.size,
                         htmlUrl = release.htmlUrl.ifBlank { StationConfig.GITHUB_RELEASES_URL },
                     ),
@@ -168,15 +196,33 @@ object AppUpdateManager {
         info: AppUpdateInfo,
         onProgress: (Float) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val safeFileName = sanitizeApkFileName(info.apkFileName)
+        val targetFile = File(updatesDir, safeFileName)
+        val partFile = File(updatesDir, "$safeFileName.part")
+
         runCatching {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
             updatesDir.listFiles()?.forEach { oldFile ->
-                runCatching { oldFile.delete() }
+                if (oldFile.name != safeFileName) {
+                    runCatching { oldFile.delete() }
+                }
             }
 
-            val targetFile = File(updatesDir, info.apkFileName.ifBlank { "bahia-radio-update.apk" })
+            // Reuse already downloaded verified APK if size matches
+            if (targetFile.exists() && info.apkSizeBytes > 0L && targetFile.length() == info.apkSizeBytes) {
+                onProgress(1f)
+                return@runCatching targetFile
+            }
+            if (targetFile.exists()) {
+                runCatching { targetFile.delete() }
+            }
+            if (partFile.exists()) {
+                runCatching { partFile.delete() }
+            }
+
             val request = Request.Builder()
                 .url(info.apkDownloadUrl)
+                .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Accept", "application/octet-stream")
                 .header("User-Agent", "BahiaRadioOnline-Android")
                 .build()
@@ -186,22 +232,23 @@ object AppUpdateManager {
                     error("Error al descargar el instalador (código ${response.code}).")
                 }
                 val responseBody = response.body ?: error("Archivo APK vacío.")
-                val totalBytes = responseBody.contentLength().takeIf { it > 0L } ?: info.apkSizeBytes
+                val expectedBytes = responseBody.contentLength().takeIf { it > 0L } ?: info.apkSizeBytes
 
+                var downloaded = 0L
                 responseBody.byteStream().use { input ->
-                    FileOutputStream(targetFile).use { output ->
+                    FileOutputStream(partFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
-                        var downloaded = 0L
                         var lastReportedPercent = -1
 
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
                             downloaded += read
 
-                            if (totalBytes > 0L) {
-                                val fraction = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                            if (expectedBytes > 0L) {
+                                val fraction = (downloaded.toFloat() / expectedBytes.toFloat()).coerceIn(0f, 1f)
                                 val percent = (fraction * 100f).toInt()
                                 if (percent != lastReportedPercent) {
                                     lastReportedPercent = percent
@@ -212,10 +259,24 @@ object AppUpdateManager {
                         output.flush()
                     }
                 }
+
+                if (downloaded <= 0L) {
+                    error("El archivo descargado está vacío.")
+                }
+                if (expectedBytes > 0L && downloaded != expectedBytes) {
+                    error("Descarga incompleta. Intenta de nuevo.")
+                }
+            }
+
+            if (!partFile.renameTo(targetFile)) {
+                partFile.copyTo(targetFile, overwrite = true)
+                partFile.delete()
             }
 
             onProgress(1f)
             targetFile
+        }.onFailure {
+            runCatching { partFile.delete() }
         }
     }
 

@@ -30,10 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -99,6 +97,7 @@ fun SleepTimerBottomSheet(
                             color = BahiaTextPrimary,
                             modifier = Modifier.semantics { heading() },
                         )
+                        // IMPORTANT (C1): No liveRegion here so screen readers do not announce every second
                         Text(
                             text = if (status.isActive) {
                                 "Activo: ${status.formattedBadge()}"
@@ -107,7 +106,6 @@ fun SleepTimerBottomSheet(
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (status.isActive) BahiaAccentBlue else BahiaTextSecondary,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
                 }
@@ -118,7 +116,7 @@ fun SleepTimerBottomSheet(
             val presets = listOf(15, 30, 45, 60)
             presets.forEach { mins ->
                 val isSelected = status.mode == SleepTimerMode.COUNTDOWN &&
-                    status.remainingSeconds in ((mins - 1) * 60 + 1)..(mins * 60)
+                    status.selectedPresetMinutes == mins
                 SleepOptionRow(
                     title = "$mins minutos",
                     subtitle = "Pausa automáticamente en $mins minutos",

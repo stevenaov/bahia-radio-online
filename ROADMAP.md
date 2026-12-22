@@ -10,16 +10,9 @@ Plan de evolución de la aplicación oficial de **Bahía Radio Online** (*Siempr
 - **v1.2.0:** Verificador, descargador e instalador automático de actualizaciones vía GitHub Releases (`stevenaov/bahia-radio-online`).
 - **v1.2.1:** Íconos vectoriales oficiales de WhatsApp y Facebook, y animaciones suaves de apertura, carátula viva y transiciones entre pestañas.
 - **v1.3.0:** Temporizador de apagado (*Sleep Timer*) con *fade-out* suave, reconexión automática instantánea ante cambios de red (`ConnectivityManager`), lista local de canciones favoritas (`♥`) con pedido rápido, saludo a cabina prellenado por WhatsApp y asistente inicial de permisos al abrir por primera vez.
-- **v1.4.0:** Aviso de locutor en vivo (`locutor`) con banner destacado en pantalla y notificación local inteligente (`LiveDjTransitionTracker` + `LiveDjNotifier`), sección «Acerca de» (`AboutBottomSheet`) con enlaces oficiales, y sitio web oficial en Next.js + React + Framer Motion (`web/`) desplegado en Vercel (`https://bahia-radio-online.vercel.app`) conectado en vivo a `/sonando`, `/widget/historial` y GitHub Releases.
-
----
-
-## Próximo hito — v1.5.0: Integración real con Android y audio avanzado
-*(Funciones de ecosistema nativo pensadas especialmente para uso diario y TalkBack)*
-
-- [ ] **Widget de pantalla de inicio (Jetpack Glance):** Mostrar la canción actual y botón Play/Pausa directo desde el escritorio sin abrir la app.
-- [ ] **Acceso rápido en la cortina de Android (*Quick Settings Tile*):** Mosaico nativo de Android para encender o pausar **Bahía Radio Online** en un solo toque desde cualquier pantalla (ideal para usuarios de TalkBack).
-- [ ] **Soporte para Android Auto:** Exponer `MediaLibraryService` / árbol navegable mínimo sobre nuestro `MediaSessionService` de Media3 para controlar la emisora desde la pantalla del vehículo y por comandos de voz.
-- [ ] **Programación semanal nativa:** Consumir `https://services.forcelatinradio.com/radio/bahia-radio-online/programacion` dentro de la pestaña **Emisora**, con opción de crear recordatorios locales antes de que comience un programa favorito.
-- [ ] **Acción rápida accesible «Anunciar qué suena»:** Lectura limpia y bajo demanda de canción actual, artista y siguiente canción sin interrumpir el audio.
-- [ ] **Ecualizador / Perfiles de sonido opcionales:** Acceso al ecualizador del sistema o perfiles suaves (*Normal*, *Voz clara en cabina*, *Bajos suaves*) sobre la sesión de audio de ExoPlayer.
+- **v1.4.0:** Aviso de locutor en vivo (`locutor`) con banner destacado en pantalla y notificación local inteligente (`LiveDjTransitionTracker` + `LiveDjNotifier`) y sección «Acerca de» (`AboutBottomSheet`).
+- **v1.5.0:**
+  - **Correcciones clave (`C1–C6`):** Eliminado spam de anuncios por segundo en temporizador y descargas, corregida fuga de `ImageLoader` en paleta dinámica, arranque y reconexión con `registerDefaultNetworkCallback`, salto al borde en vivo al reanudar MP3, metadatos sin bloqueo por iTunes, entidades HTML completas, reloj de onda aislado para evitar recomposiciones globales y ahorro de batería en pausa.
+  - **Caché persistente mejorada:** Caché en disco de 50 MB para carátulas (`Coil`), caché HTTP de 15 MB (`OkHttp`), LRU con TTL para portadas y snapshots locales de historial y programación semanal con limpieza desde Ajustes.
+  - **Ecosistema Android y audio (`F1–F8`):** Mosaico rápido en cortina (*Quick Settings Tile*), widget de pantalla de inicio, programación semanal nativa (`/programacion`) con recordatorios locales, soporte para **Android Auto** (`MediaLibraryService`), perfiles de ecualización + ecualizador del sistema, acción rápida «¿Qué suena?», mejoras en historial/favoritas (*pull-to-refresh*, pedir/compartir directo desde historial, filtro de favoritas) y despertador con la radio (*fade-in*).
+  - **Automatización:** Workflows de GitHub Actions para CI y publicación firmada automática con verificación criptográfica de firma contra la versión anterior.

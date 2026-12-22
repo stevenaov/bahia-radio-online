@@ -1,0 +1,123 @@
+name: Signed Android Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Versión a publicar (ej. v1.5.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  # Official v1.4.0 signing certificate SHA-256 fingerprint (guarantees compatible OTA updates)
+  EXPECTED_CERT_SHA256: "9bb89681a5e1d75979c7b2199ca788ae6b55d6bc0f66a92233c814747f977084"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-tags: true
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=BahiaRadioOnline-${TAG}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK 37.0 and Build Tools 36.0.0
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode release keystore from GitHub Secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set +x
+          if [ -z "${KEYSTORE_B64}" ]; then
+            echo "::error::Secret KEYSTORE_BASE64 is missing."
+            exit 1
+          fi
+          mkdir -p keystore
+          printf '%s' "${KEYSTORE_B64}" | tr -d '\r\n' | base64 --decode > keystore/bahia-radio-release.jks
+
+      - name: Run all unit tests and assemble signed Release APK
+        env:
+          BAHIA_KS_PASS: ${{ secrets.BAHIA_KS_PASS }}
+          BAHIA_KEY_PASS: ${{ secrets.BAHIA_KEY_PASS }}
+          BAHIA_KEY_ALIAS: ${{ secrets.BAHIA_KEY_ALIAS }}
+        run: |
+          set +x
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Verify APK signing certificate matches v1.4.0 exactly
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "${APK_PATH}" ]; then
+            echo "::error::Signed release APK not found at ${APK_PATH}"
+            exit 1
+          fi
+          CERT_OUT=$("${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --print-certs "${APK_PATH}")
+          echo "${CERT_OUT}"
+          ACTUAL_SHA256=$(echo "${CERT_OUT}" | grep -i "SHA-256 digest:" | head -n1 | awk '{print tolower($NF)}')
+          echo "Expected SHA-256: ${EXPECTED_CERT_SHA256}"
+          echo "Actual   SHA-256: ${ACTUAL_SHA256}"
+          if [ "${ACTUAL_SHA256}" != "${EXPECTED_CERT_SHA256}" ]; then
+            echo "::error::APK signature mismatch! Aborting release to protect in-app OTA update compatibility."
+            exit 1
+          fi
+          echo "Signature matches v1.4.0 official certificate."
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+        run: |
+          mkdir -p releases
+          cp "app/build/outputs/apk/release/app-release.apk" "releases/${APK_NAME}"
+          TAG_NOTES=$(git tag -l --format='%(contents)' "${TAG}" || true)
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "releases/${APK_NAME}" --clobber
+          elif [ -n "${TAG_NOTES}" ]; then
+            printf '%s\n' "${TAG_NOTES}" > releases/notes.md
+            gh release create "${TAG}" "releases/${APK_NAME}" \
+              --title "Bahía Radio Online ${TAG}" \
+              --notes-file releases/notes.md \
+              --latest
+          else
+            gh release create "${TAG}" "releases/${APK_NAME}" \
+              --title "Bahía Radio Online ${TAG}" \
+              --generate-notes \
+              --latest
+          fi
+
+      - name: Cleanup temporary keystore
+        if: always()
+        run: |
+          rm -rf keystore releases

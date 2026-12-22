@@ -3,9 +3,9 @@ package com.bahiaradio.online.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +46,7 @@ import com.bahiaradio.online.ui.theme.BahiaTextMuted
 import com.bahiaradio.online.ui.theme.BahiaTextPrimary
 import com.bahiaradio.online.ui.theme.BahiaTextSecondary
 import com.kyant.backdrop.Backdrop
+import java.util.Locale
 
 @Composable
 fun UpdateAvailableDialog(
@@ -57,7 +59,7 @@ fun UpdateAvailableDialog(
 ) {
     val update = updateState.availableUpdate ?: return
     val sizeMb = if (update.apkSizeBytes > 0L) {
-        String.format("%.1f MB", update.apkSizeBytes / (1024f * 1024f))
+        String.format(Locale.US, "%.1f MB", update.apkSizeBytes / (1024f * 1024f))
     } else {
         null
     }
@@ -127,12 +129,24 @@ fun UpdateAvailableDialog(
 
             if (updateState.isDownloading) {
                 val percent = (updateState.downloadProgress * 100f).toInt().coerceIn(0, 100)
-                Column(
+                // C1: Announce only clean milestones (start, 50%, 100%) instead of every 1%
+                val milestoneAnnouncement = when {
+                    percent >= 100 -> "Descarga completada"
+                    percent >= 50 -> "Descarga al 50 por ciento"
+                    else -> "Descargando actualización"
+                }
+
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics(mergeDescendants = true) {
+                        .size(1.dp)
+                        .semantics {
                             liveRegion = LiveRegionMode.Polite
+                            contentDescription = milestoneAnnouncement
                         },
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(

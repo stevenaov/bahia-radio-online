@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.NewReleases
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -166,13 +165,23 @@ fun AboutBottomSheet(
                 )
 
                 AboutLinkButton(
-                    icon = Icons.Rounded.Public,
-                    label = "Sitio web oficial y descarga",
-                    contentDescription = "Abrir sitio web oficial de Bahía Radio Online en el navegador",
+                    icon = Icons.Rounded.Radio,
+                    label = "Página oficial de la emisora",
+                    contentDescription = "Abrir página pública de Bahía Radio Online en el navegador",
                     tint = BahiaAccentBlue,
                     backdrop = backdrop,
                     liquidGlassEnabled = liquidGlassEnabled,
-                    onClick = { onOpenUrl(StationConfig.OFFICIAL_WEB_URL) },
+                    onClick = { onOpenUrl(StationConfig.PUBLIC_PAGE_URL) },
+                )
+
+                AboutLinkButton(
+                    icon = Icons.Rounded.NewReleases,
+                    label = "Versiones y descargas (GitHub)",
+                    contentDescription = "Ver las últimas versiones y notas de lanzamiento en GitHub",
+                    tint = Color.Unspecified,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = liquidGlassEnabled,
+                    onClick = { onOpenUrl(StationConfig.GITHUB_RELEASES_URL) },
                 )
 
                 AboutLinkButton(
@@ -183,26 +192,6 @@ fun AboutBottomSheet(
                     backdrop = backdrop,
                     liquidGlassEnabled = liquidGlassEnabled,
                     onClick = { onOpenUrl(StationConfig.GITHUB_REPO_URL) },
-                )
-
-                AboutLinkButton(
-                    icon = Icons.Rounded.NewReleases,
-                    label = "Versiones y novedades",
-                    contentDescription = "Ver las últimas versiones y notas de lanzamiento en GitHub",
-                    tint = Color.Unspecified,
-                    backdrop = backdrop,
-                    liquidGlassEnabled = liquidGlassEnabled,
-                    onClick = { onOpenUrl(StationConfig.GITHUB_RELEASES_URL) },
-                )
-
-                AboutLinkButton(
-                    icon = Icons.Rounded.Radio,
-                    label = "Página de la emisora",
-                    contentDescription = "Abrir página pública de Bahía Radio Online",
-                    tint = Color.Unspecified,
-                    backdrop = backdrop,
-                    liquidGlassEnabled = liquidGlassEnabled,
-                    onClick = { onOpenUrl(StationConfig.PUBLIC_PAGE_URL) },
                 )
             }
 

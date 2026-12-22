@@ -5,13 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -19,20 +18,26 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionCommands
 import androidx.media3.session.SessionResult
 import com.bahiaradio.online.MainActivity
 import com.bahiaradio.online.R
+import com.bahiaradio.online.data.AudioProfile
 import com.bahiaradio.online.data.MetadataOrigin
+import com.bahiaradio.online.data.ParsedTrack
 import com.bahiaradio.online.data.RadioRepository
 import com.bahiaradio.online.data.StationConfig
 import com.bahiaradio.online.data.StreamPreference
 import com.bahiaradio.online.data.StreamSource
 import com.bahiaradio.online.data.TrackParser
 import com.bahiaradio.online.data.UserPreferencesRepository
+import com.bahiaradio.online.tile.RadioQuickTileService
+import com.bahiaradio.online.widget.BahiaRadioWidgetProvider
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -46,25 +51,33 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
-class RadioPlaybackService : MediaSessionService() {
+class RadioPlaybackService : MediaLibraryService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var forwardingPlayer: LiveMetadataForwardingPlayer
-    private var mediaSession: MediaSession? = null
+    private var mediaLibrarySession: MediaLibrarySession? = null
 
     private val fallbackManager = StreamFallbackManager()
     private val liveDjTracker = LiveDjTransitionTracker()
+    private val audioProfileManager = AudioProfileManager()
+
     @Volatile
     private var liveDjAlertsEnabled: Boolean = true
+    @Volatile
+    private var activeAudioProfile: AudioProfile = AudioProfile.NORMAL
+
     private var reconnectJob: Job? = null
     private var metadataPollingJob: Job? = null
+    private var artworkResolutionJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var fadeOutJob: Job? = null
+    private var fadeInJob: Job? = null
     private var consecutiveCycleFailures = 0
+    private var lastArtworkQuery: String? = null
 
-    // Connectivity auto-reconnect tracking
+    // Connectivity auto-reconnect tracking (default network only, avoids false secondary-network drops)
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var activeNetworkId: Long? = null
@@ -72,6 +85,7 @@ class RadioPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        RadioRepository.init(applicationContext)
 
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
             .build()
@@ -102,7 +116,21 @@ class RadioPlaybackService : MediaSessionService() {
             .build()
 
         exoPlayer.addListener(rawPlayerListener)
-        forwardingPlayer = LiveMetadataForwardingPlayer(exoPlayer)
+
+        // Synchronously attach default primary stream so cold-start play() NEVER hits an empty player
+        val defaultSource = fallbackManager.currentSource
+        exoPlayer.setMediaItem(fallbackManager.buildMediaItem(defaultSource))
+        exoPlayer.prepare()
+
+        forwardingPlayer = LiveMetadataForwardingPlayer(
+            player = exoPlayer,
+            onEmptyMediaItemPlayRequested = {
+                loadStream(fallbackManager.resetToPrimary(), playWhenReady = true)
+            },
+            onRefreshLiveEdgeRequested = {
+                loadStream(fallbackManager.currentSource, playWhenReady = true)
+            },
+        )
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -114,47 +142,112 @@ class RadioPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        mediaSession = MediaSession.Builder(this, forwardingPlayer)
+        mediaLibrarySession = MediaLibrarySession.Builder(this, forwardingPlayer, librarySessionCallback)
             .setSessionActivity(sessionActivityPendingIntent)
-            .setCallback(sessionCallback)
             .build()
 
         val prefsRepo = UserPreferencesRepository(applicationContext)
         serviceScope.launch {
             val savedPrefs = prefsRepo.preferencesFlow.first()
             liveDjAlertsEnabled = savedPrefs.liveDjAlertsEnabled
-            val initialSource = fallbackManager.setPreference(savedPrefs.streamPreference)
+            activeAudioProfile = savedPrefs.audioProfile
+            audioProfileManager.attachToSession(exoPlayer.audioSessionId, savedPrefs.audioProfile)
+
+            if (savedPrefs.streamPreference != StreamPreference.AUTO) {
+                val desiredSource = fallbackManager.setPreference(savedPrefs.streamPreference)
+                val shouldPlay = exoPlayer.playWhenReady || exoPlayer.isPlaying
+                loadStream(desiredSource, playWhenReady = shouldPlay)
+            }
+
             RadioServiceBridge.updateTransport {
                 it.copy(
-                    activeStream = initialSource,
+                    activeStream = fallbackManager.currentSource,
                     streamPreference = savedPrefs.streamPreference,
+                    audioProfile = savedPrefs.audioProfile,
+                    audioSessionId = exoPlayer.audioSessionId,
+                    isPlaying = exoPlayer.isPlaying,
+                    isBuffering = exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING,
                     statusNotice = null,
                     isReconnecting = false,
                 )
             }
-            exoPlayer.setMediaItem(fallbackManager.buildMediaItem(initialSource))
-            exoPlayer.prepare()
+            notifyExternalSurfaces()
         }
 
         serviceScope.launch {
             prefsRepo.preferencesFlow.collect { prefs ->
                 liveDjAlertsEnabled = prefs.liveDjAlertsEnabled
+                if (prefs.audioProfile != activeAudioProfile) {
+                    activeAudioProfile = prefs.audioProfile
+                    audioProfileManager.attachToSession(exoPlayer.audioSessionId, prefs.audioProfile)
+                    RadioServiceBridge.updateTransport { it.copy(audioProfile = prefs.audioProfile) }
+                }
             }
         }
 
-        LiveDjNotifier.ensureChannel(applicationContext)
-        registerNetworkAutoReconnect()
+        // Wake metadata poller promptly whenever UI comes back to foreground
+        serviceScope.launch {
+            RadioServiceBridge.uiVisible.collect { visible ->
+                if (visible) {
+                    pollMetadataOnce()
+                }
+            }
+        }
+
+        LiveDjNotifier.ensureChannels(applicationContext)
+        registerDefaultNetworkAutoReconnect()
         startMetadataPolling()
     }
 
-    private fun registerNetworkAutoReconnect() {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        when (intent?.action) {
+            RadioServiceCommands.ACTION_SERVICE_TOGGLE_PLAY -> {
+                if (exoPlayer.isPlaying || (exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING)) {
+                    forwardingPlayer.pause()
+                } else {
+                    forwardingPlayer.play()
+                }
+            }
+
+            RadioServiceCommands.ACTION_SERVICE_PLAY -> {
+                forwardingPlayer.play()
+            }
+
+            RadioServiceCommands.ACTION_SERVICE_PAUSE -> {
+                forwardingPlayer.pause()
+            }
+
+            RadioServiceCommands.ACTION_SERVICE_ALARM_PLAY -> {
+                val fadeInSec = intent.getIntExtra(RadioServiceCommands.EXTRA_FADE_IN_SECONDS, 10)
+                startAlarmPlaybackWithFadeIn(fadeInSec)
+            }
+        }
+        return result
+    }
+
+    private fun startAlarmPlaybackWithFadeIn(fadeInSeconds: Int) {
+        fadeOutJob?.cancel()
+        fadeInJob?.cancel()
+        val durationSec = fadeInSeconds.coerceIn(3, 30)
+        exoPlayer.volume = 0.08f
+        loadStream(fallbackManager.resetToPrimary(), playWhenReady = true)
+        fadeInJob = serviceScope.launch {
+            val steps = durationSec * 4
+            for (step in 1..steps) {
+                if (!exoPlayer.playWhenReady) break
+                val fraction = 0.08f + (0.92f * step.toFloat() / steps.toFloat())
+                exoPlayer.volume = fraction.coerceIn(0.08f, 1f)
+                delay(250L)
+            }
+            exoPlayer.volume = 1f
+        }
+    }
+
+    private fun registerDefaultNetworkAutoReconnect() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         connectivityManager = cm
         activeNetworkId = cm.activeNetwork?.networkHandle
-
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -179,13 +272,17 @@ class RadioPlaybackService : MediaSessionService() {
 
             override fun onLost(network: Network) {
                 serviceScope.launch {
-                    if (exoPlayer.playWhenReady) {
-                        needsReconnectOnNetwork = true
-                        RadioServiceBridge.updateTransport {
-                            it.copy(
-                                isReconnecting = true,
-                                statusNotice = "Sin conexión. Reconectará automáticamente al volver la red…",
-                            )
+                    val isCurrentDefaultLost = activeNetworkId == null || network.networkHandle == activeNetworkId
+                    if (isCurrentDefaultLost && cm.activeNetwork == null) {
+                        activeNetworkId = null
+                        if (exoPlayer.playWhenReady) {
+                            needsReconnectOnNetwork = true
+                            RadioServiceBridge.updateTransport {
+                                it.copy(
+                                    isReconnecting = true,
+                                    statusNotice = "Sin conexión. Reconectará automáticamente al volver la red…",
+                                )
+                            }
                         }
                     }
                 }
@@ -193,10 +290,10 @@ class RadioPlaybackService : MediaSessionService() {
         }
 
         networkCallback = callback
-        runCatching { cm.registerNetworkCallback(request, callback) }
+        runCatching { cm.registerDefaultNetworkCallback(callback) }
     }
 
-    private val sessionCallback = object : MediaSession.Callback {
+    private val librarySessionCallback = object : MediaLibrarySession.Callback {
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -204,12 +301,13 @@ class RadioPlaybackService : MediaSessionService() {
             val commands = SessionCommands.Builder()
                 .add(SessionCommand(RadioServiceCommands.ACTION_RECONNECT, Bundle.EMPTY))
                 .add(SessionCommand(RadioServiceCommands.ACTION_SET_STREAM_PREF, Bundle.EMPTY))
+                .add(SessionCommand(RadioServiceCommands.ACTION_SET_AUDIO_PROFILE, Bundle.EMPTY))
                 .add(SessionCommand(RadioServiceCommands.ACTION_SET_SLEEP_TIMER, Bundle.EMPTY))
                 .add(SessionCommand(RadioServiceCommands.ACTION_CANCEL_SLEEP_TIMER, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                         .addSessionCommands(commands.commands)
                         .build(),
                 )
@@ -235,6 +333,16 @@ class RadioPlaybackService : MediaSessionService() {
                     applyStreamPreference(pref)
                 }
 
+                RadioServiceCommands.ACTION_SET_AUDIO_PROFILE -> {
+                    val profileName = args.getString(RadioServiceCommands.EXTRA_AUDIO_PROFILE)
+                    val profile = profileName?.let {
+                        runCatching { AudioProfile.valueOf(it) }.getOrNull()
+                    } ?: AudioProfile.NORMAL
+                    activeAudioProfile = profile
+                    audioProfileManager.attachToSession(exoPlayer.audioSessionId, profile)
+                    RadioServiceBridge.updateTransport { it.copy(audioProfile = profile) }
+                }
+
                 RadioServiceCommands.ACTION_SET_SLEEP_TIMER -> {
                     val minutes = args.getInt(RadioServiceCommands.EXTRA_SLEEP_MINUTES, 0)
                     startSleepTimer(minutes)
@@ -246,6 +354,67 @@ class RadioPlaybackService : MediaSessionService() {
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            return Futures.immediateFuture(LibraryResult.ofItem(AutoMediaCatalog.rootItem(), params))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val items = if (parentId == AutoMediaCatalog.ROOT_ID) {
+                ImmutableList.copyOf(AutoMediaCatalog.catalogChildren(RadioServiceBridge.liveMetadata.value))
+            } else {
+                ImmutableList.of()
+            }
+            return Futures.immediateFuture(LibraryResult.ofItemList(items, params))
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val item = if (mediaId == AutoMediaCatalog.ROOT_ID) {
+                AutoMediaCatalog.rootItem()
+            } else {
+                AutoMediaCatalog.catalogChildren(RadioServiceBridge.liveMetadata.value)
+                    .firstOrNull { it.mediaId == mediaId }
+                    ?: AutoMediaCatalog.catalogChildren(RadioServiceBridge.liveMetadata.value).first()
+            }
+            return Futures.immediateFuture(LibraryResult.ofItem(item, null))
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val resolved = mediaItems.map { item ->
+                val targetSource = AutoMediaCatalog.resolveSourceForMediaId(item.mediaId)
+                    ?: fallbackManager.resetToPrimary()
+                val pref = when (targetSource) {
+                    StreamSource.DIRECT -> StreamPreference.AUTO
+                    StreamSource.HLS -> StreamPreference.HLS_ONLY
+                    StreamSource.HTTPS_MP3 -> StreamPreference.HTTPS_MP3_ONLY
+                }
+                fallbackManager.setPreference(pref)
+                RadioServiceBridge.updateTransport {
+                    it.copy(activeStream = targetSource, streamPreference = pref)
+                }
+                fallbackManager.buildMediaItem(targetSource)
+            }.toMutableList()
+            return Futures.immediateFuture(resolved)
+        }
     }
 
     private val rawPlayerListener = object : Player.Listener {
@@ -254,24 +423,65 @@ class RadioPlaybackService : MediaSessionService() {
                 consecutiveCycleFailures = 0
                 needsReconnectOnNetwork = false
                 reconnectJob?.cancel()
+                audioProfileManager.attachToSession(exoPlayer.audioSessionId, activeAudioProfile)
                 RadioServiceBridge.updateTransport {
                     it.copy(
                         activeStream = fallbackManager.currentSource,
+                        audioSessionId = exoPlayer.audioSessionId,
+                        isPlaying = exoPlayer.isPlaying,
+                        isBuffering = false,
                         isReconnecting = false,
                         statusNotice = null,
                     )
                 }
+            } else {
+                RadioServiceBridge.updateTransport {
+                    it.copy(
+                        isPlaying = exoPlayer.isPlaying,
+                        isBuffering = exoPlayer.playWhenReady && playbackState == Player.STATE_BUFFERING,
+                    )
+                }
             }
+            notifyExternalSurfaces()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            RadioServiceBridge.updateTransport {
+                it.copy(
+                    isPlaying = isPlaying,
+                    isBuffering = exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING,
+                    audioSessionId = exoPlayer.audioSessionId,
+                )
+            }
+            if (isPlaying) {
+                audioProfileManager.attachToSession(exoPlayer.audioSessionId, activeAudioProfile)
+                serviceScope.launch { pollMetadataOnce() }
+            }
+            notifyExternalSurfaces()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady) {
-                // Ensure full volume if user resumes after a sleep-timer fade-out
                 fadeOutJob?.cancel()
-                exoPlayer.volume = 1f
+                if (fadeInJob?.isActive != true) {
+                    exoPlayer.volume = 1f
+                }
             } else {
+                fadeInJob?.cancel()
                 needsReconnectOnNetwork = false
             }
+            RadioServiceBridge.updateTransport {
+                it.copy(
+                    isPlaying = exoPlayer.isPlaying,
+                    isBuffering = playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING,
+                )
+            }
+            notifyExternalSurfaces()
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            audioProfileManager.attachToSession(audioSessionId, activeAudioProfile)
+            RadioServiceBridge.updateTransport { it.copy(audioSessionId = audioSessionId) }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -282,6 +492,8 @@ class RadioPlaybackService : MediaSessionService() {
                 RadioServiceBridge.updateTransport {
                     it.copy(
                         activeStream = nextFallback,
+                        isPlaying = false,
+                        isBuffering = shouldResume,
                         isReconnecting = true,
                         statusNotice = "Cambiando a ${nextFallback.label} por red inestable…",
                     )
@@ -295,6 +507,8 @@ class RadioPlaybackService : MediaSessionService() {
                 val retryDelayMs = (3_000L * consecutiveCycleFailures.coerceAtMost(4))
                 RadioServiceBridge.updateTransport {
                     it.copy(
+                        isPlaying = false,
+                        isBuffering = shouldResume,
                         isReconnecting = true,
                         statusNotice = "Sin señal estable. Reintentando en ${retryDelayMs / 1000}s…",
                     )
@@ -306,6 +520,7 @@ class RadioPlaybackService : MediaSessionService() {
                     loadStream(primary, playWhenReady = shouldResume)
                 }
             }
+            notifyExternalSurfaces()
         }
 
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
@@ -332,6 +547,7 @@ class RadioPlaybackService : MediaSessionService() {
                             origin = MetadataOrigin.ICY,
                         ),
                     )
+                    notifyExternalSurfaces()
                 }
             }
         }
@@ -348,6 +564,7 @@ class RadioPlaybackService : MediaSessionService() {
                 SleepTimerStatus(
                     mode = SleepTimerMode.END_OF_TRACK,
                     remainingSeconds = 0,
+                    selectedPresetMinutes = null,
                     targetTrackRaw = currentRaw,
                 ),
             )
@@ -364,6 +581,7 @@ class RadioPlaybackService : MediaSessionService() {
             SleepTimerStatus(
                 mode = SleepTimerMode.COUNTDOWN,
                 remainingSeconds = remaining,
+                selectedPresetMinutes = minutes,
             ),
         )
 
@@ -375,6 +593,7 @@ class RadioPlaybackService : MediaSessionService() {
                     SleepTimerStatus(
                         mode = SleepTimerMode.COUNTDOWN,
                         remainingSeconds = remaining,
+                        selectedPresetMinutes = minutes,
                     ),
                 )
             }
@@ -394,6 +613,7 @@ class RadioPlaybackService : MediaSessionService() {
     private fun fadeOutAndPause() {
         sleepTimerJob?.cancel()
         fadeOutJob?.cancel()
+        fadeInJob?.cancel()
         RadioServiceBridge.updateSleepTimer(SleepTimerStatus(mode = SleepTimerMode.OFF))
 
         if (!exoPlayer.isPlaying && !exoPlayer.playWhenReady) {
@@ -456,44 +676,103 @@ class RadioPlaybackService : MediaSessionService() {
         metadataPollingJob?.cancel()
         metadataPollingJob = serviceScope.launch {
             while (isActive) {
-                val metadata = RadioRepository.fetchNowPlaying()
-                if (metadata != null) {
-                    RadioServiceBridge.updateMetadata(metadata)
-                    forwardingPlayer.updateApiMetadata(
-                        title = metadata.currentTrack?.title ?: StationConfig.STATION_NAME,
-                        artist = metadata.currentTrack?.artist,
-                        artworkUrl = metadata.artworkUrl,
-                        djName = metadata.djName,
-                    )
-
-                    // Notify listener when a live host enters the booth (if enabled in Settings)
-                    val announcedDj = liveDjTracker.onPolledDjName(metadata.djName)
-                    if (announcedDj != null && liveDjAlertsEnabled) {
-                        LiveDjNotifier.notifyLiveDj(applicationContext, announcedDj)
-                    }
-
-                    // Trigger smooth fade-out if Sleep Timer is set to "Al terminar esta canción"
-                    val timer = RadioServiceBridge.sleepTimerStatus.value
-                    val newRaw = metadata.currentTrack?.raw
-                    if (timer.mode == SleepTimerMode.END_OF_TRACK && !newRaw.isNullOrBlank()) {
-                        if (timer.targetTrackRaw == null) {
-                            RadioServiceBridge.updateSleepTimer(timer.copy(targetTrackRaw = newRaw))
-                        } else if (timer.targetTrackRaw != newRaw) {
-                            fadeOutAndPause()
-                        }
-                    }
+                pollMetadataOnce()
+                val isActiveSession = exoPlayer.isPlaying ||
+                    exoPlayer.playWhenReady ||
+                    RadioServiceBridge.uiVisible.value
+                val intervalMs = if (isActiveSession) {
+                    StationConfig.METADATA_POLL_ACTIVE_INTERVAL_MS
+                } else {
+                    StationConfig.METADATA_POLL_IDLE_INTERVAL_MS
                 }
-                delay(StationConfig.METADATA_POLL_INTERVAL_MS)
+                delay(intervalMs)
             }
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        return mediaSession
+    private suspend fun pollMetadataOnce() {
+        val fetched = RadioRepository.fetchNowPlaying() ?: return
+        val previous = RadioServiceBridge.liveMetadata.value
+
+        // Preserve already-resolved artwork if same track to avoid flicker
+        val sameTrack = previous.currentTrack?.raw == fetched.currentTrack?.raw
+        val mergedArtwork = fetched.artworkUrl ?: if (sameTrack) previous.artworkUrl else null
+        val metadata = fetched.copy(artworkUrl = mergedArtwork)
+
+        RadioServiceBridge.updateMetadata(metadata)
+        forwardingPlayer.updateApiMetadata(
+            title = metadata.currentTrack?.title ?: StationConfig.STATION_NAME,
+            artist = metadata.currentTrack?.artist,
+            artworkUrl = metadata.artworkUrl,
+            djName = metadata.djName,
+        )
+
+        val announcedDj = liveDjTracker.onPolledDjName(metadata.djName)
+        if (announcedDj != null && liveDjAlertsEnabled) {
+            LiveDjNotifier.notifyLiveDj(applicationContext, announcedDj)
+        }
+
+        // Trigger smooth fade-out if Sleep Timer is set to "Al terminar esta canción" and playing
+        val timer = RadioServiceBridge.sleepTimerStatus.value
+        val newRaw = metadata.currentTrack?.raw
+        if (timer.mode == SleepTimerMode.END_OF_TRACK && !newRaw.isNullOrBlank()) {
+            if (timer.targetTrackRaw == null) {
+                RadioServiceBridge.updateSleepTimer(timer.copy(targetTrackRaw = newRaw))
+            } else if (timer.targetTrackRaw != newRaw && (exoPlayer.isPlaying || exoPlayer.playWhenReady)) {
+                fadeOutAndPause()
+            }
+        }
+
+        // Resolve HD cover art asynchronously so title/artist/DJ never wait for iTunes
+        val track = metadata.currentTrack
+        if (track != null && metadata.artworkUrl == null) {
+            resolveArtworkAsync(track)
+        } else if (track == null) {
+            lastArtworkQuery = null
+        }
+
+        if (!sameTrack || previous.djName != metadata.djName) {
+            notifyExternalSurfaces()
+        }
+    }
+
+    private fun resolveArtworkAsync(track: ParsedTrack) {
+        val query = track.searchQuery.trim()
+        if (query.length < 3) return
+        if (query == lastArtworkQuery && artworkResolutionJob?.isActive == true) return
+        lastArtworkQuery = query
+
+        artworkResolutionJob?.cancel()
+        artworkResolutionJob = serviceScope.launch {
+            val resolvedUrl = RadioRepository.resolveArtworkUrl(track)
+            if (!resolvedUrl.isNullOrBlank()) {
+                val latest = RadioServiceBridge.liveMetadata.value
+                if (latest.currentTrack?.raw == track.raw && latest.artworkUrl != resolvedUrl) {
+                    val updated = latest.copy(artworkUrl = resolvedUrl)
+                    RadioServiceBridge.updateMetadata(updated)
+                    forwardingPlayer.updateApiMetadata(
+                        title = updated.currentTrack?.title ?: StationConfig.STATION_NAME,
+                        artist = updated.currentTrack?.artist,
+                        artworkUrl = updated.artworkUrl,
+                        djName = updated.djName,
+                    )
+                    notifyExternalSurfaces()
+                }
+            }
+        }
+    }
+
+    private fun notifyExternalSurfaces() {
+        BahiaRadioWidgetProvider.requestUpdate(applicationContext)
+        RadioQuickTileService.requestUpdate(applicationContext)
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
+        return mediaLibrarySession
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession?.player
+        val player = mediaLibrarySession?.player
         if (player == null || !player.playWhenReady || player.playbackState == Player.STATE_ENDED) {
             stopSelf()
         }
@@ -506,15 +785,22 @@ class RadioPlaybackService : MediaSessionService() {
         networkCallback = null
         sleepTimerJob?.cancel()
         fadeOutJob?.cancel()
+        fadeInJob?.cancel()
+        artworkResolutionJob?.cancel()
         metadataPollingJob?.cancel()
         reconnectJob?.cancel()
         serviceScope.cancel()
-        mediaSession?.run {
-            player.removeListener(rawPlayerListener)
+        audioProfileManager.release()
+        exoPlayer.removeListener(rawPlayerListener)
+        mediaLibrarySession?.run {
             exoPlayer.release()
             release()
-            mediaSession = null
+            mediaLibrarySession = null
         }
+        RadioServiceBridge.updateTransport {
+            it.copy(isPlaying = false, isBuffering = false, isReconnecting = false)
+        }
+        notifyExternalSurfaces()
         super.onDestroy()
     }
 }

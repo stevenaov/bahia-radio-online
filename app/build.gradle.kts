@@ -1,7 +1,22 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
+}
+
+val keystoreProperties = Properties().apply {
+  val propsFile = rootProject.file("keystore/keystore.properties")
+  if (propsFile.exists()) {
+    propsFile.inputStream().use { load(it) }
+  }
+}
+
+fun resolveSigningValue(envKey: String, propKey: String): String? {
+  return System.getenv(envKey)?.takeIf { it.isNotBlank() }
+    ?: (project.findProperty(propKey) as? String)?.takeIf { it.isNotBlank() }
+    ?: keystoreProperties.getProperty(propKey)?.takeIf { it.isNotBlank() }
 }
 
 android {
@@ -12,18 +27,21 @@ android {
     applicationId = "com.bahiaradio.online"
     minSdk = 26
     targetSdk = 36
-    versionCode = 6
-    versionName = "1.4.0"
+    versionCode = 7
+    versionName = "1.5.0"
   }
 
   signingConfigs {
     create("release") {
       val ksFile = rootProject.file("keystore/bahia-radio-release.jks")
-      if (ksFile.exists()) {
+      val storePass = resolveSigningValue("BAHIA_KS_PASS", "storePassword")
+      val keyAliasVal = resolveSigningValue("BAHIA_KEY_ALIAS", "keyAlias")
+      val keyPass = resolveSigningValue("BAHIA_KEY_PASS", "keyPassword")
+      if (ksFile.exists() && storePass != null && keyAliasVal != null && keyPass != null) {
         storeFile = ksFile
-        storePassword = System.getenv("BAHIA_KS_PASS") ?: "BahiaRadio2026!"
-        keyAlias = "bahia-radio"
-        keyPassword = System.getenv("BAHIA_KEY_PASS") ?: "BahiaRadio2026!"
+        storePassword = storePass
+        keyAlias = keyAliasVal
+        keyPassword = keyPass
       }
     }
   }
@@ -32,7 +50,10 @@ android {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
-      signingConfig = signingConfigs.getByName("release")
+      val releaseSigning = signingConfigs.getByName("release")
+      if (releaseSigning.storeFile != null) {
+        signingConfig = releaseSigning
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
@@ -82,7 +103,7 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-  // Media3 (Background playback, HLS fallback, MediaSessionService)
+  // Media3 (Background playback, HLS fallback, MediaLibraryService / Android Auto)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.exoplayer.hls)
   implementation(libs.androidx.media3.session)

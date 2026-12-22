@@ -15,8 +15,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
@@ -46,6 +49,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.bahiaradio.online.data.AudioProfile
+import com.bahiaradio.online.data.RadioAlarmConfig
 import com.bahiaradio.online.data.StreamPreference
 import com.bahiaradio.online.data.StreamSource
 import com.bahiaradio.online.data.UserPreferences
@@ -66,15 +71,22 @@ fun SettingsBottomSheet(
     preferences: UserPreferences,
     activeStream: StreamSource,
     sleepTimer: SleepTimerStatus,
+    radioAlarm: RadioAlarmConfig,
+    cacheSizeLabel: String,
+    cacheStatusMessage: String?,
     appUpdate: AppUpdateUiState,
     backdrop: Backdrop,
     onLiquidGlassChanged: (Boolean) -> Unit,
     onAutoPlayChanged: (Boolean) -> Unit,
     onLiveDjAlertsChanged: (Boolean) -> Unit,
     onStreamPreferenceChanged: (StreamPreference) -> Unit,
+    onAudioProfileChanged: (AudioProfile) -> Unit,
+    onOpenSystemEqualizer: (() -> Unit)?,
     onReconnect: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onOpenRadioAlarm: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onClearCache: () -> Unit,
     onOpenAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenAvailableUpdate: () -> Unit,
@@ -125,6 +137,7 @@ fun SettingsBottomSheet(
                 onCheckedChange = onLiveDjAlertsChanged,
             )
 
+            // Quick Tools Row 1: Sleep Timer + Radio Alarm (F8)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -157,21 +170,26 @@ fun SettingsBottomSheet(
                 }
 
                 LiquidGlassPillButton(
-                    onClick = onOpenPermissions,
+                    onClick = onOpenRadioAlarm,
                     backdrop = backdrop,
                     liquidGlassEnabled = preferences.liquidGlassEnabled,
+                    tint = if (radioAlarm.enabled) BahiaAccentBlue else Color.Unspecified,
                     modifier = Modifier.weight(1f),
                     horizontalPadding = 12.dp,
-                    contentDescription = "Revisar permisos de la aplicación",
+                    contentDescription = if (radioAlarm.enabled) {
+                        "Despertador activado a las ${radioAlarm.formattedTime()}"
+                    } else {
+                        "Configurar despertador con la radio"
+                    },
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Security,
+                        imageVector = Icons.Rounded.Alarm,
                         contentDescription = null,
                         tint = BahiaTextPrimary,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Permisos",
+                        text = if (radioAlarm.enabled) radioAlarm.formattedTime() else "Despertador",
                         style = MaterialTheme.typography.labelMedium,
                         color = BahiaTextPrimary,
                         maxLines = 1,
@@ -179,8 +197,75 @@ fun SettingsBottomSheet(
                 }
             }
 
+            LiquidGlassPillButton(
+                onClick = onOpenPermissions,
+                backdrop = backdrop,
+                liquidGlassEnabled = preferences.liquidGlassEnabled,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalPadding = 14.dp,
+                contentDescription = "Revisar permisos de la aplicación",
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Security,
+                    contentDescription = null,
+                    tint = BahiaTextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "Permisos de la aplicación",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = BahiaTextPrimary,
+                    maxLines = 1,
+                )
+            }
+
             HorizontalDivider(color = BahiaDivider)
 
+            // Sound Profiles / Equalizer (F5)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Perfil de sonido (Ecualizador)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = BahiaTextSecondary,
+                    modifier = Modifier.semantics { heading() },
+                )
+
+                AudioProfile.entries.forEach { profile ->
+                    val isSelected = preferences.audioProfile == profile
+                    RadioOptionRow(
+                        label = profile.label,
+                        description = profile.description,
+                        isSelected = isSelected,
+                        onClick = { onAudioProfileChanged(profile) },
+                    )
+                }
+
+                if (onOpenSystemEqualizer != null) {
+                    LiquidGlassPillButton(
+                        onClick = onOpenSystemEqualizer,
+                        backdrop = backdrop,
+                        liquidGlassEnabled = preferences.liquidGlassEnabled,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentDescription = "Abrir ecualizador avanzado del sistema",
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Equalizer,
+                            contentDescription = null,
+                            tint = BahiaTextPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Ecualizador del sistema",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = BahiaTextPrimary,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = BahiaDivider)
+
+            // Audio Stream Source Selector
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Señal de audio (Activa: ${activeStream.label})",
@@ -190,45 +275,12 @@ fun SettingsBottomSheet(
                 )
 
                 StreamPreference.entries.forEach { option ->
-                    val isSelected = preferences.streamPreference == option
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                if (isSelected) BahiaSurfaceElevated else Color.Transparent,
-                            )
-                            .semantics(mergeDescendants = true) {
-                                role = Role.RadioButton
-                                selected = isSelected
-                            }
-                            .clickable { onStreamPreferenceChanged(option) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isSelected) {
-                                Icons.Rounded.CheckCircle
-                            } else {
-                                Icons.Rounded.RadioButtonUnchecked
-                            },
-                            contentDescription = null,
-                            tint = if (isSelected) BahiaAccentBlue else BahiaTextMuted,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = option.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = BahiaTextPrimary,
-                            )
-                            Text(
-                                text = option.description,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = BahiaTextSecondary,
-                            )
-                        }
-                    }
+                    RadioOptionRow(
+                        label = option.label,
+                        description = option.description,
+                        isSelected = preferences.streamPreference == option,
+                        onClick = { onStreamPreferenceChanged(option) },
+                    )
                 }
             }
 
@@ -253,6 +305,58 @@ fun SettingsBottomSheet(
                     style = MaterialTheme.typography.labelLarge,
                     color = BahiaTextPrimary,
                 )
+            }
+
+            HorizontalDivider(color = BahiaDivider)
+
+            // Persistent Cache section
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Caché local",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BahiaTextSecondary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        text = cacheSizeLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = BahiaTextMuted,
+                    )
+                }
+
+                if (!cacheStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = cacheStatusMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BahiaAccentBlue,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+
+                LiquidGlassPillButton(
+                    onClick = onClearCache,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = preferences.liquidGlassEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentDescription = "Limpiar caché de carátulas y datos temporales sin borrar favoritas",
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CleaningServices,
+                        contentDescription = null,
+                        tint = BahiaTextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Limpiar caché temporal",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BahiaTextPrimary,
+                    )
+                }
             }
 
             HorizontalDivider(color = BahiaDivider)
@@ -336,7 +440,7 @@ fun SettingsBottomSheet(
                     backdrop = backdrop,
                     liquidGlassEnabled = preferences.liquidGlassEnabled,
                     modifier = Modifier.fillMaxWidth(),
-                    contentDescription = "Abrir Acerca de Bahía Radio Online, web oficial y repositorio",
+                    contentDescription = "Abrir Acerca de Bahía Radio Online y enlaces oficiales",
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Info,
@@ -353,6 +457,53 @@ fun SettingsBottomSheet(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun RadioOptionRow(
+    label: String,
+    description: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                if (isSelected) BahiaSurfaceElevated else Color.Transparent,
+            )
+            .semantics(mergeDescendants = true) {
+                role = Role.RadioButton
+                selected = isSelected
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = if (isSelected) {
+                Icons.Rounded.CheckCircle
+            } else {
+                Icons.Rounded.RadioButtonUnchecked
+            },
+            contentDescription = null,
+            tint = if (isSelected) BahiaAccentBlue else BahiaTextMuted,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = BahiaTextPrimary,
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = BahiaTextSecondary,
+            )
         }
     }
 }

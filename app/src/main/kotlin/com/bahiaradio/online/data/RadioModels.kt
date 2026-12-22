@@ -57,12 +57,61 @@ data class LiveMetadata(
     val origin: MetadataOrigin = MetadataOrigin.DEFAULT,
 )
 
+@Serializable
 data class HistoryTrack(
     val index: Int,
     val title: String,
     val artist: String,
     val raw: String,
 )
+
+@Serializable
+data class ScheduleSlot(
+    val id: String,
+    val dayOfWeek: Int, // 1 = Lunes .. 7 = Domingo
+    val startTime: String,
+    val endTime: String,
+    val startHour: Int?,
+    val startMinute: Int?,
+    val title: String,
+    val description: String = "",
+)
+
+@Serializable
+data class ScheduleDay(
+    val dayOfWeek: Int, // 1 = Lunes .. 7 = Domingo
+    val dayName: String,
+    val slots: List<ScheduleSlot> = emptyList(),
+    val fallbackSummary: String = "Todo el día: Música.",
+)
+
+@Serializable
+data class WeeklySchedule(
+    val stationNote: String = "",
+    val days: List<ScheduleDay> = emptyList(),
+    val fetchedAtEpochMs: Long = 0L,
+)
+
+@Serializable
+data class ProgramReminder(
+    val slotId: String,
+    val dayOfWeek: Int, // 1 = Lunes .. 7 = Domingo
+    val startHour: Int,
+    val startMinute: Int,
+    val leadMinutes: Int = 10,
+    val title: String,
+)
+
+@Serializable
+data class RadioAlarmConfig(
+    val enabled: Boolean = false,
+    val hour: Int = 7,
+    val minute: Int = 0,
+    val repeatDays: Set<Int> = setOf(1, 2, 3, 4, 5), // 1 = Lunes .. 7 = Domingo; empty = once
+    val fadeInSeconds: Int = 10,
+) {
+    fun formattedTime(): String = "%02d:%02d".format(java.util.Locale.US, hour, minute)
+}
 
 data class RequestableTrack(
     val trackId: String,
@@ -87,6 +136,13 @@ enum class StreamPreference(val label: String, val description: String) {
     AUTO("Automático (Recomendado)", "Directo :9532 con respaldo HLS automático"),
     HLS_ONLY("HLS Adaptativo", "Ideal para redes móviles con señal variable"),
     HTTPS_MP3_ONLY("MP3 por puerto 443", "Compatible con redes Wi-Fi corporativas"),
+}
+
+enum class AudioProfile(val label: String, val description: String) {
+    NORMAL("Normal", "Sonido original de la emisora sin alteraciones"),
+    CLEAR_VOICE("Voz clara en cabina", "Realza voces y locución, reduce graves excesivos"),
+    SOFT_BASS("Bajos suaves", "Calidez adicional en graves y agudos equilibrados"),
+    NIGHT_MODE("Modo nocturno", "Suaviza extremos para escuchar a volumen bajo"),
 }
 
 @Serializable
@@ -115,5 +171,6 @@ data class UserPreferences(
     val autoPlayOnStart: Boolean = false,
     val liveDjAlertsEnabled: Boolean = true,
     val streamPreference: StreamPreference = StreamPreference.AUTO,
+    val audioProfile: AudioProfile = AudioProfile.NORMAL,
     val onboardingCompleted: Boolean = false,
 )

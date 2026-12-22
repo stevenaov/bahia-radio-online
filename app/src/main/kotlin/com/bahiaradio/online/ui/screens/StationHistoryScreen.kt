@@ -34,6 +34,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -41,18 +44,27 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,8 +84,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bahiaradio.online.R
+import com.bahiaradio.online.alarm.RadioAlarmScheduler
 import com.bahiaradio.online.data.FavoriteSong
 import com.bahiaradio.online.data.HistoryTrack
+import com.bahiaradio.online.data.ScheduleDay
+import com.bahiaradio.online.data.ScheduleSlot
 import com.bahiaradio.online.data.StationConfig
 import com.bahiaradio.online.ui.RadioUiState
 import com.bahiaradio.online.ui.components.LiquidGlassIconButton
@@ -87,21 +102,31 @@ import com.bahiaradio.online.ui.theme.BahiaTextMuted
 import com.bahiaradio.online.ui.theme.BahiaTextPrimary
 import com.bahiaradio.online.ui.theme.BahiaTextSecondary
 import com.kyant.backdrop.Backdrop
+import java.util.Calendar
+import java.util.Locale
 
 private enum class StationListMode {
     RECENT,
     FAVORITES,
+    SCHEDULE,
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StationHistoryScreen(
     uiState: RadioUiState,
     backdrop: Backdrop,
     onTogglePlayPause: () -> Unit,
     onShare: () -> Unit,
+    onShareSong: (String) -> Unit,
     onRequestSong: (String?) -> Unit,
     onToggleFavoriteTrack: (title: String, artist: String) -> Unit,
     onRemoveFavorite: (String) -> Unit,
+    onToggleProgramReminder: (ScheduleSlot) -> Unit,
+    onOpenRadioAlarm: () -> Unit,
+    onRefreshStation: () -> Unit,
+    onRetryHistory: () -> Unit,
+    onRetrySchedule: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -110,463 +135,861 @@ fun StationHistoryScreen(
     val liquidGlass = uiState.preferences.liquidGlassEnabled
     val currentTitleNormalized = uiState.metadata.currentTrack?.title?.lowercase().orEmpty()
     val favoriteKeys = uiState.favorites.mapTo(HashSet()) { it.key }
+    val reminderIds = uiState.programReminders.mapTo(HashSet()) { it.slotId }
     var listMode by rememberSaveable { mutableStateOf(StationListMode.RECENT) }
+    var favoritesFilter by rememberSaveable { mutableStateOf("") }
 
-    LazyColumn(
+    val filteredFavorites = remember(uiState.favorites, favoritesFilter) {
+        val q = favoritesFilter.trim().lowercase()
+        if (q.isBlank()) {
+            uiState.favorites
+        } else {
+            uiState.favorites.filter {
+                it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+            }
+        }
+    }
+
+    val todayIsoDay = remember {
+        RadioAlarmScheduler.calendarDayToIso(Calendar.getInstance().get(Calendar.DAY_OF_WEEK))
+    }
+
+    PullToRefreshBox(
+        isRefreshing = uiState.catalog.isRefreshing,
+        onRefresh = onRefreshStation,
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(
-            start = 24.dp,
-            end = 24.dp,
-            top = 12.dp,
-            bottom = 188.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Top minimal action bar
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Emisora",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = BahiaTextPrimary,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp)
-                        .semantics { heading() },
-                )
-
-                LiquidGlassIconButton(
-                    onClick = onOpenSettings,
-                    backdrop = backdrop,
-                    liquidGlassEnabled = liquidGlass,
-                    size = 40.dp,
-                    contentDescription = "Abrir ajustes rápidos",
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = BahiaTextPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-
-        // Station Hero Header
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(92.dp)
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color(0xFF152238),
-                                    BahiaDeepOcean,
-                                ),
-                            ),
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(26.dp),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_bahia_logo),
-                        contentDescription = "Logo oficial de Bahía Radio Online",
-                        modifier = Modifier.size(58.dp),
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 24.dp,
+                end = 24.dp,
+                top = 12.dp,
+                bottom = 188.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Top minimal action bar
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "EN VIVO • 24/7 • ${uiState.activeStream.label.uppercase()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = uiState.dynamicColors.accent,
-                    )
-                    Text(
-                        text = StationConfig.STATION_NAME,
-                        style = MaterialTheme.typography.headlineMedium,
+                        text = "Emisora",
+                        style = MaterialTheme.typography.titleLarge,
                         color = BahiaTextPrimary,
-                        maxLines = 2,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
+                            .semantics { heading() },
                     )
-                    Text(
-                        text = StationConfig.STATION_SLOGAN,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = BahiaTextSecondary,
-                    )
-                    if (uiState.metadata.djName.isNotBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LiquidGlassIconButton(
+                            onClick = onOpenRadioAlarm,
+                            backdrop = backdrop,
+                            liquidGlassEnabled = liquidGlass,
+                            size = 40.dp,
+                            tint = if (uiState.radioAlarm.enabled) BahiaAccentBlue else Color.Unspecified,
+                            contentDescription = if (uiState.radioAlarm.enabled) {
+                                "Despertador activo a las ${uiState.radioAlarm.formattedTime()}"
+                            } else {
+                                "Configurar despertador con la radio"
+                            },
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Mic,
+                                imageVector = Icons.Rounded.Alarm,
                                 contentDescription = null,
-                                tint = BahiaLiveRed,
-                                modifier = Modifier.size(14.dp),
+                                tint = BahiaTextPrimary,
+                                modifier = Modifier.size(18.dp),
                             )
-                            Text(
-                                text = "En cabina: ${uiState.metadata.djName.trim()}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFFFB3BC),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        }
+
+                        LiquidGlassIconButton(
+                            onClick = onOpenSettings,
+                            backdrop = backdrop,
+                            liquidGlassEnabled = liquidGlass,
+                            size = 40.dp,
+                            contentDescription = "Abrir ajustes rápidos",
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = BahiaTextPrimary,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
                 }
             }
-        }
 
-        // Dual Primary Liquid Glass Action Buttons
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                LiquidGlassPillButton(
-                    onClick = onTogglePlayPause,
-                    backdrop = backdrop,
-                    liquidGlassEnabled = liquidGlass,
-                    tint = if (liquidGlass) uiState.dynamicColors.accent else BahiaAccentBlue,
-                    modifier = Modifier.weight(1f),
-                    contentDescription = if (uiState.isPlaying) {
-                        "Pausar transmisión en vivo"
-                    } else {
-                        "Reproducir Bahía Radio Online"
-                    },
-                ) {
-                    AnimatedContent(
-                        targetState = uiState.isPlaying,
-                        transitionSpec = {
-                            (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180)))
-                                .togetherWith(
-                                    fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = tween(140)),
-                                )
-                        },
-                        label = "stationPlayIcon",
-                    ) { playing ->
-                        Icon(
-                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Text(
-                        text = if (uiState.isPlaying) "Pausar" else "Escuchar",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                    )
-                }
-
-                LiquidGlassPillButton(
-                    onClick = onShare,
-                    backdrop = backdrop,
-                    liquidGlassEnabled = liquidGlass,
-                    modifier = Modifier.weight(1f),
-                    contentDescription = "Compartir Bahía Radio Online",
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = null,
-                        tint = BahiaTextPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Compartir",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = BahiaTextPrimary,
-                    )
-                }
-            }
-        }
-
-        // Secondary Liquid Glass Community Buttons (Saludo WhatsApp, Pedir canción, Facebook)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                LiquidGlassPillButton(
-                    onClick = {
-                        val greetingUrl = StationConfig.buildWhatsAppGreetingUrl(
-                            uiState.metadata.currentTrack?.displayLine,
-                        )
-                        onOpenUrl(greetingUrl)
-                    },
-                    backdrop = backdrop,
-                    liquidGlassEnabled = liquidGlass,
-                    modifier = Modifier.weight(1f),
-                    horizontalPadding = 12.dp,
-                    minHeight = 48.dp,
-                    contentDescription = "Enviar saludo a cabina de Bahía Radio Online por WhatsApp",
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_whatsapp),
-                        contentDescription = null,
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Saludo",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = BahiaTextPrimary,
-                        maxLines = 1,
-                    )
-                }
-
-                LiquidGlassPillButton(
-                    onClick = { onRequestSong(null) },
-                    backdrop = backdrop,
-                    liquidGlassEnabled = liquidGlass,
-                    modifier = Modifier.weight(1f),
-                    horizontalPadding = 12.dp,
-                    minHeight = 48.dp,
-                    contentDescription = "Pedir una canción en Bahía Radio Online",
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = BahiaTextPrimary,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Text(
-                        text = "Pedir",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = BahiaTextPrimary,
-                        maxLines = 1,
-                    )
-                }
-
-                LiquidGlassPillButton(
-                    onClick = { onOpenUrl(StationConfig.FACEBOOK_URL) },
-                    backdrop = backdrop,
-                    liquidGlassEnabled = liquidGlass,
-                    modifier = Modifier.weight(1f),
-                    horizontalPadding = 12.dp,
-                    minHeight = 48.dp,
-                    contentDescription = "Abrir página de Facebook de Bahía Radio Online",
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_facebook),
-                        contentDescription = null,
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Facebook",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = BahiaTextPrimary,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-
-        // Next up editorial strip
-        uiState.metadata.nextTrack?.let { next ->
+            // Station Hero Header
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                HorizontalDivider(color = BahiaDivider)
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = "Siguiente canción: ${next.displayLine}"
-                        },
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    Text(
-                        text = "A CONTINUACIÓN",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BahiaTextMuted,
-                    )
-                    Text(
-                        text = next.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = BahiaTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = next.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = BahiaTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
-        // Segmented switcher: Recientes vs Mis favoritas
-        item {
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider(color = BahiaDivider)
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(50))
-                    .background(BahiaSurfaceElevated)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SegmentTab(
-                    label = "Lo último",
-                    isSelected = listMode == StationListMode.RECENT,
-                    onClick = { listMode = StationListMode.RECENT },
-                    modifier = Modifier.weight(1f),
-                )
-                SegmentTab(
-                    label = if (uiState.favorites.isEmpty()) {
-                        "Favoritas"
-                    } else {
-                        "Favoritas (${uiState.favorites.size})"
-                    },
-                    isSelected = listMode == StationListMode.FAVORITES,
-                    onClick = { listMode = StationListMode.FAVORITES },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        if (listMode == StationListMode.RECENT) {
-            if (uiState.history.isEmpty()) {
-                item {
-                    Text(
-                        text = "Cargando historial reciente de la emisora…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = BahiaTextMuted,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                }
-            } else {
-                itemsIndexed(
-                    items = uiState.history,
-                    key = { idx, track -> "hist_${idx}_${track.raw}" },
-                ) { idx, track ->
-                    val isCurrentTrack = idx == 0 && currentTitleNormalized.isNotBlank() &&
-                        track.title.lowercase().contains(currentTitleNormalized.take(14))
-                    val isFav = FavoriteSong.keyFor(track.title, track.artist) in favoriteKeys
-
-                    HistoryTrackRow(
-                        number = idx + 1,
-                        track = track,
-                        isCurrentlyPlaying = isCurrentTrack,
-                        isAudioPlaying = uiState.isPlaying,
-                        isFavorite = isFav,
-                        accentColor = uiState.dynamicColors.accent,
-                        onToggleFavorite = { onToggleFavoriteTrack(track.title, track.artist) },
-                        modifier = Modifier.animateItem(),
-                    )
-                }
-            }
-        } else {
-            if (uiState.favorites.isEmpty()) {
-                item {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .size(92.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFF152238),
+                                        BahiaDeepOcean,
+                                    ),
+                                ),
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(26.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FavoriteBorder,
-                            contentDescription = null,
-                            tint = BahiaTextMuted,
-                            modifier = Modifier.size(32.dp),
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_bahia_logo),
+                            contentDescription = "Logo oficial de Bahía Radio Online",
+                            modifier = Modifier.size(58.dp),
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "EN VIVO • 24/7 • ${uiState.activeStream.label.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = uiState.dynamicColors.accent,
                         )
                         Text(
-                            text = "Aún no tienes canciones favoritas",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = StationConfig.STATION_NAME,
+                            style = MaterialTheme.typography.headlineMedium,
                             color = BahiaTextPrimary,
+                            maxLines = 2,
                         )
                         Text(
-                            text = "Toca el corazón en el reproductor o en el historial para guardar tus canciones preferidas.",
+                            text = StationConfig.STATION_SLOGAN,
                             style = MaterialTheme.typography.bodyMedium,
                             color = BahiaTextSecondary,
                         )
+                        if (uiState.metadata.djName.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    tint = BahiaLiveRed,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "En cabina: ${uiState.metadata.djName.trim()}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFFFB3BC),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
-            } else {
-                items(
-                    items = uiState.favorites,
-                    key = { fav -> "fav_${fav.key}" },
-                ) { favorite ->
-                    FavoriteTrackRow(
-                        favorite = favorite,
+            }
+
+            // Dual Primary Liquid Glass Action Buttons
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LiquidGlassPillButton(
+                        onClick = onTogglePlayPause,
                         backdrop = backdrop,
                         liquidGlassEnabled = liquidGlass,
-                        onRequestThisSong = { onRequestSong(favorite.title) },
-                        onRemove = { onRemoveFavorite(favorite.key) },
-                        modifier = Modifier.animateItem(),
+                        tint = if (liquidGlass) uiState.dynamicColors.accent else BahiaAccentBlue,
+                        modifier = Modifier.weight(1f),
+                        contentDescription = if (uiState.isPlaying) {
+                            "Pausar transmisión en vivo"
+                        } else {
+                            "Reproducir Bahía Radio Online"
+                        },
+                    ) {
+                        AnimatedContent(
+                            targetState = uiState.isPlaying,
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180)))
+                                    .togetherWith(
+                                        fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = tween(140)),
+                                    )
+                            },
+                            label = "stationPlayIcon",
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Text(
+                            text = if (uiState.isPlaying) "Pausar" else "Escuchar",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
+
+                    LiquidGlassPillButton(
+                        onClick = onShare,
+                        backdrop = backdrop,
+                        liquidGlassEnabled = liquidGlass,
+                        modifier = Modifier.weight(1f),
+                        contentDescription = "Compartir Bahía Radio Online",
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            tint = BahiaTextPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Compartir",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = BahiaTextPrimary,
+                        )
+                    }
+                }
+            }
+
+            // Secondary Liquid Glass Community Buttons (Saludo WhatsApp, Pedir canción, Facebook)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LiquidGlassPillButton(
+                        onClick = {
+                            val greetingUrl = StationConfig.buildWhatsAppGreetingUrl(
+                                uiState.metadata.currentTrack?.displayLine,
+                            )
+                            onOpenUrl(greetingUrl)
+                        },
+                        backdrop = backdrop,
+                        liquidGlassEnabled = liquidGlass,
+                        modifier = Modifier.weight(1f),
+                        horizontalPadding = 12.dp,
+                        minHeight = 48.dp,
+                        contentDescription = "Enviar saludo a cabina de Bahía Radio Online por WhatsApp",
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_whatsapp),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Saludo",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BahiaTextPrimary,
+                            maxLines = 1,
+                        )
+                    }
+
+                    LiquidGlassPillButton(
+                        onClick = { onRequestSong(null) },
+                        backdrop = backdrop,
+                        liquidGlassEnabled = liquidGlass,
+                        modifier = Modifier.weight(1f),
+                        horizontalPadding = 12.dp,
+                        minHeight = 48.dp,
+                        contentDescription = "Pedir una canción en Bahía Radio Online",
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = BahiaTextPrimary,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Text(
+                            text = "Pedir",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BahiaTextPrimary,
+                            maxLines = 1,
+                        )
+                    }
+
+                    LiquidGlassPillButton(
+                        onClick = { onOpenUrl(StationConfig.FACEBOOK_URL) },
+                        backdrop = backdrop,
+                        liquidGlassEnabled = liquidGlass,
+                        modifier = Modifier.weight(1f),
+                        horizontalPadding = 12.dp,
+                        minHeight = 48.dp,
+                        contentDescription = "Abrir página de Facebook de Bahía Radio Online",
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_facebook),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Facebook",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BahiaTextPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            // Next up editorial strip
+            uiState.metadata.nextTrack?.let { next ->
+                item {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    HorizontalDivider(color = BahiaDivider)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "Siguiente canción: ${next.displayLine}"
+                            },
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = "A CONTINUACIÓN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BahiaTextMuted,
+                        )
+                        Text(
+                            text = next.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = BahiaTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = next.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = BahiaTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            // 3-Way Segmented Switcher: Lo último | Favoritas | Programación (F3 + F7)
+            item {
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = BahiaDivider)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .background(BahiaSurfaceElevated)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SegmentTab(
+                        label = "Lo último",
+                        isSelected = listMode == StationListMode.RECENT,
+                        onClick = { listMode = StationListMode.RECENT },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SegmentTab(
+                        label = if (uiState.favorites.isEmpty()) {
+                            "Favoritas"
+                        } else {
+                            "Fav. (${uiState.favorites.size})"
+                        },
+                        isSelected = listMode == StationListMode.FAVORITES,
+                        onClick = { listMode = StationListMode.FAVORITES },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SegmentTab(
+                        label = "Programación",
+                        isSelected = listMode == StationListMode.SCHEDULE,
+                        onClick = { listMode = StationListMode.SCHEDULE },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            when (listMode) {
+                StationListMode.RECENT -> {
+                    val history = uiState.catalog.history
+                    if (history.isEmpty() && uiState.catalog.historyError != null) {
+                        item {
+                            RetryStateCard(
+                                message = uiState.catalog.historyError,
+                                buttonLabel = "Reintentar",
+                                onRetry = onRetryHistory,
+                            )
+                        }
+                    } else if (history.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Cargando historial reciente de la emisora…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = BahiaTextMuted,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = history,
+                            key = { idx, track -> "hist_${idx}_${track.raw}" },
+                        ) { idx, track ->
+                            val isCurrentTrack = idx == 0 && currentTitleNormalized.isNotBlank() &&
+                                track.title.lowercase().contains(currentTitleNormalized.take(14))
+                            val isFav = FavoriteSong.keyFor(track.title, track.artist) in favoriteKeys
+                            val displayLine = if (track.artist.isNotBlank() && track.artist != StationConfig.STATION_NAME) {
+                                "${track.title} — ${track.artist}"
+                            } else {
+                                track.title
+                            }
+
+                            HistoryTrackRow(
+                                number = idx + 1,
+                                track = track,
+                                isCurrentlyPlaying = isCurrentTrack,
+                                isAudioPlaying = uiState.isPlaying,
+                                isFavorite = isFav,
+                                accentColor = uiState.dynamicColors.accent,
+                                onToggleFavorite = { onToggleFavoriteTrack(track.title, track.artist) },
+                                onRequestSong = { onRequestSong(track.title) },
+                                onShareSong = { onShareSong(displayLine) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                }
+
+                StationListMode.FAVORITES -> {
+                    if (uiState.favorites.isEmpty()) {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FavoriteBorder,
+                                    contentDescription = null,
+                                    tint = BahiaTextMuted,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                                Text(
+                                    text = "Aún no tienes canciones favoritas",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = BahiaTextPrimary,
+                                )
+                                Text(
+                                    text = "Toca el corazón en el reproductor o en el historial para guardar tus canciones preferidas.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = BahiaTextSecondary,
+                                )
+                            }
+                        }
+                    } else {
+                        // F7: Search/filter bar inside Favorites when user has 4+ saved tracks
+                        if (uiState.favorites.size >= 4) {
+                            item(key = "fav_filter_bar") {
+                                OutlinedTextField(
+                                    value = favoritesFilter,
+                                    onValueChange = { favoritesFilter = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    placeholder = {
+                                        Text(
+                                            text = "Filtrar favoritas por título o artista…",
+                                            color = BahiaTextMuted,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = null,
+                                            tint = BahiaTextSecondary,
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (favoritesFilter.isNotEmpty()) {
+                                            IconButton(onClick = { favoritesFilter = "" }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Limpiar filtro de favoritas",
+                                                    tint = BahiaTextSecondary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = BahiaTextPrimary,
+                                        unfocusedTextColor = BahiaTextPrimary,
+                                        focusedContainerColor = BahiaSurfaceElevated,
+                                        unfocusedContainerColor = BahiaSurfaceElevated,
+                                        focusedBorderColor = BahiaAccentBlue,
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                                        cursorColor = BahiaAccentBlue,
+                                    ),
+                                )
+                            }
+                        }
+
+                        if (filteredFavorites.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "Ninguna favorita coincide con \"$favoritesFilter\".",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = BahiaTextMuted,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            }
+                        } else {
+                            items(
+                                items = filteredFavorites,
+                                key = { fav -> "fav_${fav.key}" },
+                            ) { favorite ->
+                                FavoriteTrackRow(
+                                    favorite = favorite,
+                                    onRequestThisSong = { onRequestSong(favorite.title) },
+                                    onRemove = { onRemoveFavorite(favorite.key) },
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                StationListMode.SCHEDULE -> {
+                    val schedule = uiState.catalog.schedule
+                    if (schedule.days.isEmpty() && uiState.catalog.scheduleError != null) {
+                        item {
+                            RetryStateCard(
+                                message = uiState.catalog.scheduleError,
+                                buttonLabel = "Reintentar",
+                                onRetry = onRetrySchedule,
+                            )
+                        }
+                    } else if (schedule.days.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Cargando programación semanal…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = BahiaTextMuted,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        if (schedule.stationNote.isNotBlank()) {
+                            item(key = "schedule_note") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color.White.copy(alpha = 0.06f))
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = uiState.dynamicColors.accent,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = schedule.stationNote,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = BahiaTextSecondary,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Put today's schedule first for instant relevance, followed by the rest of the week
+                        val orderedDays = schedule.days.sortedBy { day ->
+                            val diff = day.dayOfWeek - todayIsoDay
+                            if (diff >= 0) diff else diff + 7
+                        }
+
+                        items(
+                            items = orderedDays,
+                            key = { day -> "day_${day.dayOfWeek}" },
+                        ) { day ->
+                            ScheduleDayCard(
+                                day = day,
+                                isToday = day.dayOfWeek == todayIsoDay,
+                                reminderIds = reminderIds,
+                                accentColor = uiState.dynamicColors.accent,
+                                onToggleReminder = onToggleProgramReminder,
+                            )
+                        }
+
+                        item(key = "schedule_alarm_cta") {
+                            LiquidGlassPillButton(
+                                onClick = onOpenRadioAlarm,
+                                backdrop = backdrop,
+                                liquidGlassEnabled = liquidGlass,
+                                tint = if (uiState.radioAlarm.enabled) BahiaAccentBlue else Color.Unspecified,
+                                modifier = Modifier.fillMaxWidth(),
+                                contentDescription = "Configurar despertador diario con Bahía Radio Online",
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Alarm,
+                                    contentDescription = null,
+                                    tint = BahiaTextPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = if (uiState.radioAlarm.enabled) {
+                                        "Despertador activo (${uiState.radioAlarm.formattedTime()})"
+                                    } else {
+                                        "Configurar despertador con la radio"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = BahiaTextPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Clean station bio footer
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = BahiaDivider)
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Sobre la emisora",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = BahiaTextPrimary,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = StationConfig.STATION_BIO,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BahiaTextSecondary,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                LiquidGlassPillButton(
+                    onClick = onOpenAbout,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = liquidGlass,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentDescription = "Abrir Acerca de la aplicación y enlaces oficiales",
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = BahiaTextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Acerca de y enlaces oficiales",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BahiaTextPrimary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RetryStateCard(
+    message: String,
+    buttonLabel: String,
+    onRetry: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = BahiaTextSecondary,
+        )
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(BahiaAccentBlue)
+                .clickable(onClick = onRetry)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = buttonLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScheduleDayCard(
+    day: ScheduleDay,
+    isToday: Boolean,
+    reminderIds: Set<String>,
+    accentColor: Color,
+    onToggleReminder: (ScheduleSlot) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                if (isToday) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.04f),
+            )
+            .border(
+                width = 1.dp,
+                color = if (isToday) accentColor.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(20.dp),
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = day.dayName,
+                style = MaterialTheme.typography.titleMedium,
+                color = BahiaTextPrimary,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (isToday) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(accentColor.copy(alpha = 0.24f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "HOY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BahiaTextPrimary,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
         }
 
-        // Clean station bio footer
-        item {
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = BahiaDivider)
-            Spacer(modifier = Modifier.height(14.dp))
+        if (day.slots.isEmpty()) {
             Text(
-                text = "Sobre la emisora",
-                style = MaterialTheme.typography.labelLarge,
-                color = BahiaTextPrimary,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = StationConfig.STATION_BIO,
+                text = day.fallbackSummary.ifBlank { "Todo el día: Música continua." },
                 style = MaterialTheme.typography.bodyMedium,
                 color = BahiaTextSecondary,
             )
-            Spacer(modifier = Modifier.height(14.dp))
-            LiquidGlassPillButton(
-                onClick = onOpenAbout,
-                backdrop = backdrop,
-                liquidGlassEnabled = liquidGlass,
-                modifier = Modifier.fillMaxWidth(),
-                contentDescription = "Abrir Acerca de la aplicación, sitio web oficial y GitHub",
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = BahiaTextPrimary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = "Acerca de y enlaces oficiales",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = BahiaTextPrimary,
-                )
+        } else {
+            day.slots.forEachIndexed { index, slot ->
+                if (index > 0) {
+                    HorizontalDivider(color = BahiaDivider)
+                }
+                val hasReminder = slot.id in reminderIds
+                val canRemind = slot.startHour != null && slot.startMinute != null
+                val timeRange = if (slot.endTime.isNotBlank()) {
+                    "${slot.startTime} – ${slot.endTime}"
+                } else {
+                    slot.startTime
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "${day.dayName}, $timeRange: ${slot.title}"
+                            },
+                    ) {
+                        if (timeRange.isNotBlank()) {
+                            Text(
+                                text = timeRange,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accentColor,
+                            )
+                        }
+                        Text(
+                            text = slot.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = BahiaTextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (slot.description.isNotBlank()) {
+                            Text(
+                                text = slot.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = BahiaTextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (canRemind) {
+                        IconButton(onClick = { onToggleReminder(slot) }) {
+                            Icon(
+                                imageVector = if (hasReminder) {
+                                    Icons.Rounded.NotificationsActive
+                                } else {
+                                    Icons.Rounded.NotificationsNone
+                                },
+                                contentDescription = if (hasReminder) {
+                                    "Quitar recordatorio de ${slot.title}"
+                                } else {
+                                    "Activar recordatorio 10 minutos antes de ${slot.title}"
+                                },
+                                tint = if (hasReminder) accentColor else BahiaTextMuted,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -602,9 +1025,10 @@ private fun SegmentTab(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = textColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -618,6 +1042,8 @@ private fun HistoryTrackRow(
     isFavorite: Boolean,
     accentColor: Color,
     onToggleFavorite: () -> Unit,
+    onRequestSong: () -> Unit,
+    onShareSong: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val rowBg = if (isCurrentlyPlaying) {
@@ -663,7 +1089,7 @@ private fun HistoryTrackRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier.width(34.dp),
+                modifier = Modifier.width(30.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (isCurrentlyPlaying) {
@@ -680,7 +1106,7 @@ private fun HistoryTrackRow(
                     )
                 } else {
                     Text(
-                        text = "%02d".format(number),
+                        text = "%02d".format(Locale.US, number),
                         style = MaterialTheme.typography.labelLarge,
                         color = BahiaTextMuted,
                         fontWeight = FontWeight.Medium,
@@ -707,7 +1133,35 @@ private fun HistoryTrackRow(
             }
         }
 
-        IconButton(onClick = onToggleFavorite) {
+        // F7: Quick actions directly from History (Request, Share, Favorite)
+        IconButton(
+            onClick = onRequestSong,
+            modifier = Modifier.size(38.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = "Pedir ${track.title} en la emisora",
+                tint = BahiaTextMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        IconButton(
+            onClick = onShareSong,
+            modifier = Modifier.size(38.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Share,
+                contentDescription = "Compartir ${track.title}",
+                tint = BahiaTextMuted,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+
+        IconButton(
+            onClick = onToggleFavorite,
+            modifier = Modifier.size(40.dp),
+        ) {
             Icon(
                 imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = if (isFavorite) {
@@ -716,7 +1170,7 @@ private fun HistoryTrackRow(
                     "Guardar ${track.title} en favoritas"
                 },
                 tint = if (isFavorite) Color(0xFFFF4D6D) else BahiaTextMuted,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
     }
@@ -725,8 +1179,6 @@ private fun HistoryTrackRow(
 @Composable
 private fun FavoriteTrackRow(
     favorite: FavoriteSong,
-    backdrop: Backdrop,
-    liquidGlassEnabled: Boolean,
     onRequestThisSong: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
@@ -764,14 +1216,18 @@ private fun FavoriteTrackRow(
             )
         }
 
-        LiquidGlassPillButton(
-            onClick = onRequestThisSong,
-            backdrop = backdrop,
-            liquidGlassEnabled = liquidGlassEnabled,
-            tint = BahiaAccentBlue,
-            horizontalPadding = 12.dp,
-            minHeight = 38.dp,
-            contentDescription = "Buscar y pedir ${favorite.title} en la emisora",
+        // Clean high-contrast pill inside LazyColumn (keeps scrolling fast and obeys Liquid Glass rules)
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(BahiaAccentBlue)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Buscar y pedir ${favorite.title} en la emisora"
+                }
+                .clickable(onClick = onRequestThisSong)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "Pedir",

@@ -1,23 +1,29 @@
 package com.bahiaradio.online.ui
 
 import android.app.Application
-import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.bahiaradio.online.BahiaRadioApplication
 import com.bahiaradio.online.BuildConfig
+import com.bahiaradio.online.alarm.RadioAlarmScheduler
 import com.bahiaradio.online.data.AppUpdateInfo
 import com.bahiaradio.online.data.AppUpdateManager
+import com.bahiaradio.online.data.AudioProfile
 import com.bahiaradio.online.data.FavoriteSong
 import com.bahiaradio.online.data.HistoryTrack
 import com.bahiaradio.online.data.LiveMetadata
+import com.bahiaradio.online.data.ProgramReminder
+import com.bahiaradio.online.data.RadioAlarmConfig
 import com.bahiaradio.online.data.RadioRepository
 import com.bahiaradio.online.data.RequestableTrack
+import com.bahiaradio.online.data.ScheduleSlot
 import com.bahiaradio.online.data.StationConfig
 import com.bahiaradio.online.data.StreamPreference
 import com.bahiaradio.online.data.StreamSource
 import com.bahiaradio.online.data.UpdateCheckOutcome
 import com.bahiaradio.online.data.UserPreferences
 import com.bahiaradio.online.data.UserPreferencesRepository
+import com.bahiaradio.online.data.WeeklySchedule
 import com.bahiaradio.online.player.PlayerConnectionState
 import com.bahiaradio.online.player.RadioPlayerController
 import com.bahiaradio.online.player.RadioServiceBridge
@@ -27,6 +33,8 @@ import com.bahiaradio.online.ui.components.readAppPermissionsStatus
 import com.bahiaradio.online.ui.theme.DynamicBackdropColors
 import com.bahiaradio.online.ui.theme.DynamicPaletteExtractor
 import java.io.File
+import java.util.Locale
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -70,22 +78,39 @@ data class AppUpdateUiState(
     val needsInstallPermission: Boolean = false,
 )
 
+data class StationCatalogUiState(
+    val history: List<HistoryTrack> = emptyList(),
+    val isHistoryLoading: Boolean = true,
+    val historyError: String? = null,
+    val schedule: WeeklySchedule = WeeklySchedule(),
+    val isScheduleLoading: Boolean = true,
+    val scheduleError: String? = null,
+    val isRefreshing: Boolean = false,
+)
+
 data class RadioUiState(
     val selectedTab: RadioTab = RadioTab.LIVE,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val isConnected: Boolean = false,
     val activeStream: StreamSource = StreamSource.DIRECT,
+    val audioSessionId: Int = 0,
     val statusNotice: String? = null,
     val metadata: LiveMetadata = LiveMetadata(),
     val sleepTimer: SleepTimerStatus = SleepTimerStatus(),
-    val estimatedElapsedSeconds: Int = 0,
-    val history: List<HistoryTrack> = emptyList(),
+    val radioAlarm: RadioAlarmConfig = RadioAlarmConfig(),
+    val catalog: StationCatalogUiState = StationCatalogUiState(),
     val favorites: List<FavoriteSong> = emptyList(),
+    val programReminders: List<ProgramReminder> = emptyList(),
     val preferences: UserPreferences = UserPreferences(),
     val dynamicColors: DynamicBackdropColors = DynamicBackdropColors(),
+    val cacheSizeLabel: String = "Calculando…",
+    val cacheStatusMessage: String? = null,
+    val whatIsPlayingAnnouncement: String? = null,
+    val announcementSeq: Int = 0,
     val isSettingsOpen: Boolean = false,
     val isSleepTimerOpen: Boolean = false,
+    val isRadioAlarmOpen: Boolean = false,
     val isPermissionsDialogOpen: Boolean = false,
     val isAboutOpen: Boolean = false,
     val songRequest: SongRequestUiState = SongRequestUiState(),
@@ -107,44 +132,65 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val selectedTab = MutableStateFlow(RadioTab.LIVE)
     private val isSettingsOpen = MutableStateFlow(false)
     private val isSleepTimerOpen = MutableStateFlow(false)
+    private val isRadioAlarmOpen = MutableStateFlow(false)
     private val isPermissionsDialogOpen = MutableStateFlow(false)
     private val isAboutOpen = MutableStateFlow(false)
     private val songRequestState = MutableStateFlow(SongRequestUiState())
     private val appUpdateState = MutableStateFlow(AppUpdateUiState())
-    private val historyTracks = MutableStateFlow<List<HistoryTrack>>(emptyList())
+    private val stationCatalogState = MutableStateFlow(StationCatalogUiState())
     private val dynamicColors = MutableStateFlow(DynamicBackdropColors())
-    private val tickerElapsedMs = MutableStateFlow(SystemClock.elapsedRealtime())
+    private val cacheUiState = MutableStateFlow(CacheUiBundle())
+    private val announcementState = MutableStateFlow(AnnouncementBundle())
 
-    private val modalsFlow = combine(
+    private var songSearchJob: Job? = null
+    private var announcementClearJob: Job? = null
+    private var historyPollingJob: Job? = null
+
+    private val sheetFlagsFlow = combine(
         combine(
             selectedTab,
             isSettingsOpen,
             isSleepTimerOpen,
+            isRadioAlarmOpen,
+        ) { tab, settings, sleepOpen, alarmOpen ->
+            SheetPrimaryFlags(tab, settings, sleepOpen, alarmOpen)
+        },
+        combine(
             isPermissionsDialogOpen,
             isAboutOpen,
-        ) { tab, settings, sleepOpen, permsOpen, aboutOpen ->
-            SheetFlagsBundle(tab, settings, sleepOpen, permsOpen, aboutOpen)
+            songRequestState,
+        ) { permsOpen, aboutOpen, reqState ->
+            SheetSecondaryFlags(permsOpen, aboutOpen, reqState)
         },
-        songRequestState,
-    ) { flags, reqState ->
+    ) { primary, secondary ->
         ModalUiBundle(
-            tab = flags.tab,
-            settingsOpen = flags.settingsOpen,
-            sleepTimerOpen = flags.sleepTimerOpen,
-            permissionsOpen = flags.permissionsOpen,
-            aboutOpen = flags.aboutOpen,
-            songRequest = reqState,
+            tab = primary.tab,
+            settingsOpen = primary.settingsOpen,
+            sleepTimerOpen = primary.sleepTimerOpen,
+            radioAlarmOpen = primary.radioAlarmOpen,
+            permissionsOpen = secondary.permissionsOpen,
+            aboutOpen = secondary.aboutOpen,
+            songRequest = secondary.songRequest,
         )
     }
 
-    private val catalogFlow = combine(
-        historyTracks,
+    private val userLibraryFlow = combine(
+        stationCatalogState,
         prefsRepo.favoritesFlow,
+        prefsRepo.radioAlarmFlow,
+        prefsRepo.programRemindersFlow,
         RadioServiceBridge.sleepTimerStatus,
+    ) { catalog, favs, alarm, reminders, sleepStatus ->
+        UserLibraryBundle(catalog, favs, alarm, reminders, sleepStatus)
+    }
+
+    private val extrasFlow = combine(
         dynamicColors,
-        tickerElapsedMs,
-    ) { hist, favs, sleepStatus, colors, nowMs ->
-        CatalogUiBundle(hist, favs, sleepStatus, colors, nowMs)
+        cacheUiState,
+        announcementState,
+        appUpdateState,
+    ) { colors, cacheUi, announce, updState ->
+        ExtrasUiBundle(colors, cacheUi, announce, updState)
     }
 
     val uiState: StateFlow<RadioUiState> = combine(
@@ -156,25 +202,14 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
             Triple(player, transport, metadata)
         },
         prefsRepo.preferencesFlow,
-        modalsFlow,
-        catalogFlow,
-        appUpdateState,
+        sheetFlagsFlow,
+        userLibraryFlow,
+        extrasFlow,
     ) { (player, transport, metadata): Triple<PlayerConnectionState, ServiceTransportStatus, LiveMetadata>,
         prefs: UserPreferences,
         modals: ModalUiBundle,
-        catalog: CatalogUiBundle,
-        updState: AppUpdateUiState ->
-
-        val deltaSeconds = if (metadata.fetchedAtElapsedRealtimeMs > 0L && metadata.durationSeconds > 0) {
-            ((catalog.nowMs - metadata.fetchedAtElapsedRealtimeMs) / 1000L).toInt().coerceAtLeast(0)
-        } else {
-            0
-        }
-        val computedElapsed = if (metadata.durationSeconds > 0) {
-            (metadata.elapsedSeconds + deltaSeconds).coerceIn(0, metadata.durationSeconds)
-        } else {
-            0
-        }
+        library: UserLibraryBundle,
+        extras: ExtrasUiBundle ->
 
         RadioUiState(
             selectedTab = modals.tab,
@@ -182,20 +217,27 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
             isBuffering = player.isBuffering || transport.isReconnecting,
             isConnected = player.isConnected,
             activeStream = transport.activeStream,
+            audioSessionId = transport.audioSessionId,
             statusNotice = transport.statusNotice,
             metadata = metadata,
-            sleepTimer = catalog.sleepTimer,
-            estimatedElapsedSeconds = computedElapsed,
-            history = catalog.history,
-            favorites = catalog.favorites,
+            sleepTimer = library.sleepTimer,
+            radioAlarm = library.radioAlarm,
+            catalog = library.catalog,
+            favorites = library.favorites,
+            programReminders = library.programReminders,
             preferences = prefs,
-            dynamicColors = if (prefs.liquidGlassEnabled) catalog.colors else DynamicBackdropColors(),
+            dynamicColors = if (prefs.liquidGlassEnabled) extras.colors else DynamicBackdropColors(),
+            cacheSizeLabel = extras.cacheUi.sizeLabel,
+            cacheStatusMessage = extras.cacheUi.statusMessage,
+            whatIsPlayingAnnouncement = extras.announcement.message,
+            announcementSeq = extras.announcement.sequence,
             isSettingsOpen = modals.settingsOpen,
             isSleepTimerOpen = modals.sleepTimerOpen,
+            isRadioAlarmOpen = modals.radioAlarmOpen,
             isPermissionsDialogOpen = modals.permissionsOpen,
             isAboutOpen = modals.aboutOpen,
             songRequest = modals.songRequest,
-            appUpdate = updState,
+            appUpdate = extras.appUpdate,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -219,9 +261,39 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Hydrate history & weekly schedule from persistent local cache immediately for instant UI
+        viewModelScope.launch {
+            val cachedHistory = RadioRepository.loadCachedHistory()
+            val cachedSchedule = RadioRepository.loadCachedSchedule()
+            stationCatalogState.update { current ->
+                current.copy(
+                    history = if (cachedHistory.isNotEmpty()) cachedHistory else current.history,
+                    isHistoryLoading = cachedHistory.isEmpty(),
+                    schedule = cachedSchedule ?: current.schedule,
+                    isScheduleLoading = cachedSchedule == null,
+                )
+            }
+            refreshHistory(silent = cachedHistory.isNotEmpty())
+            refreshSchedule(silent = cachedSchedule != null)
+        }
+
+        // Fast first-frame metadata fetch if service hasn't populated yet
         viewModelScope.launch {
             if (RadioServiceBridge.liveMetadata.value.currentTrack == null) {
-                RadioRepository.fetchNowPlaying()?.let { RadioServiceBridge.updateMetadata(it) }
+                RadioRepository.fetchNowPlaying()?.let { metadata ->
+                    RadioServiceBridge.updateMetadata(metadata)
+                    metadata.currentTrack?.let { track ->
+                        if (metadata.artworkUrl == null) {
+                            val art = RadioRepository.resolveArtworkUrl(track)
+                            if (!art.isNullOrBlank()) {
+                                val latest = RadioServiceBridge.liveMetadata.value
+                                if (latest.currentTrack?.raw == track.raw) {
+                                    RadioServiceBridge.updateMetadata(latest.copy(artworkUrl = art))
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -229,23 +301,6 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             delay(2_800L)
             checkForUpdates(manual = false)
-        }
-
-        viewModelScope.launch {
-            while (isActive) {
-                val list = RadioRepository.fetchRecentHistory()
-                if (list.isNotEmpty()) {
-                    historyTracks.value = list
-                }
-                delay(StationConfig.HISTORY_POLL_INTERVAL_MS)
-            }
-        }
-
-        viewModelScope.launch {
-            while (isActive) {
-                tickerElapsedMs.value = SystemClock.elapsedRealtime()
-                delay(1_000L)
-            }
         }
 
         viewModelScope.launch {
@@ -259,6 +314,121 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
         }
+
+        refreshCacheSize()
+    }
+
+    fun onUiForegroundChanged(visible: Boolean) {
+        RadioServiceBridge.setUiVisible(visible)
+        if (visible) {
+            startHistoryPolling()
+        } else {
+            historyPollingJob?.cancel()
+            historyPollingJob = null
+        }
+    }
+
+    fun handleExternalAutoPlay() {
+        playerController.play()
+    }
+
+    private fun startHistoryPolling() {
+        if (historyPollingJob?.isActive == true) return
+        historyPollingJob = viewModelScope.launch {
+            while (isActive) {
+                delay(StationConfig.HISTORY_POLL_INTERVAL_MS)
+                refreshHistory(silent = true)
+            }
+        }
+    }
+
+    fun refreshStationCatalog() {
+        viewModelScope.launch {
+            stationCatalogState.update { it.copy(isRefreshing = true) }
+            val nowJob = launch {
+                RadioRepository.fetchNowPlaying()?.let { fresh ->
+                    val prev = RadioServiceBridge.liveMetadata.value
+                    val mergedArt = fresh.artworkUrl ?: if (prev.currentTrack?.raw == fresh.currentTrack?.raw) {
+                        prev.artworkUrl
+                    } else {
+                        null
+                    }
+                    RadioServiceBridge.updateMetadata(fresh.copy(artworkUrl = mergedArt))
+                }
+            }
+            val histJob = launch { refreshHistory(silent = false) }
+            val schedJob = launch { refreshSchedule(silent = false) }
+            nowJob.join()
+            histJob.join()
+            schedJob.join()
+            stationCatalogState.update { it.copy(isRefreshing = false) }
+        }
+    }
+
+    fun retryHistory() {
+        viewModelScope.launch {
+            refreshHistory(silent = false)
+        }
+    }
+
+    fun retrySchedule() {
+        viewModelScope.launch {
+            refreshSchedule(silent = false)
+        }
+    }
+
+    private suspend fun refreshHistory(silent: Boolean) {
+        if (!silent && stationCatalogState.value.history.isEmpty()) {
+            stationCatalogState.update { it.copy(isHistoryLoading = true, historyError = null) }
+        }
+        val result = RadioRepository.fetchRecentHistoryResult()
+        result.onSuccess { list ->
+            stationCatalogState.update { state ->
+                state.copy(
+                    history = if (list.isNotEmpty()) list else state.history,
+                    isHistoryLoading = false,
+                    historyError = null,
+                )
+            }
+        }.onFailure { err ->
+            stationCatalogState.update { state ->
+                state.copy(
+                    isHistoryLoading = false,
+                    historyError = if (state.history.isEmpty()) {
+                        err.message ?: "No se pudo cargar el historial. Revisa tu conexión."
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    private suspend fun refreshSchedule(silent: Boolean) {
+        if (!silent && stationCatalogState.value.schedule.days.isEmpty()) {
+            stationCatalogState.update { it.copy(isScheduleLoading = true, scheduleError = null) }
+        }
+        val result = RadioRepository.fetchWeeklySchedule()
+        result.onSuccess { schedule ->
+            stationCatalogState.update { state ->
+                state.copy(
+                    schedule = if (schedule.days.isNotEmpty()) schedule else state.schedule,
+                    isScheduleLoading = false,
+                    scheduleError = null,
+                )
+            }
+        }.onFailure { err ->
+            stationCatalogState.update { state ->
+                state.copy(
+                    isScheduleLoading = false,
+                    scheduleError = if (state.schedule.days.isEmpty()) {
+                        err.message ?: "No se pudo cargar la programación semanal."
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
     }
 
     fun selectTab(tab: RadioTab) {
@@ -266,6 +436,8 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openSettings() {
+        refreshCacheSize()
+        cacheUiState.update { it.copy(statusMessage = null) }
         isSettingsOpen.value = true
     }
 
@@ -280,6 +452,51 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeSleepTimer() {
         isSleepTimerOpen.value = false
+    }
+
+    fun openRadioAlarm() {
+        isSettingsOpen.value = false
+        isRadioAlarmOpen.value = true
+    }
+
+    fun closeRadioAlarm() {
+        isRadioAlarmOpen.value = false
+    }
+
+    fun saveRadioAlarm(config: RadioAlarmConfig) {
+        viewModelScope.launch {
+            prefsRepo.saveRadioAlarm(config)
+            if (config.enabled) {
+                RadioAlarmScheduler.scheduleRadioAlarm(getApplication(), config)
+            } else {
+                RadioAlarmScheduler.cancelRadioAlarm(getApplication())
+            }
+        }
+    }
+
+    fun toggleProgramReminder(slot: ScheduleSlot) {
+        val hour = slot.startHour ?: return
+        val minute = slot.startMinute ?: return
+        viewModelScope.launch {
+            val current = prefsRepo.programRemindersFlow.first()
+            val exists = current.any { it.slotId == slot.id }
+            val updated = if (exists) {
+                RadioAlarmScheduler.cancelProgramReminder(getApplication(), slot.id)
+                current.filterNot { it.slotId == slot.id }
+            } else {
+                val reminder = ProgramReminder(
+                    slotId = slot.id,
+                    dayOfWeek = slot.dayOfWeek,
+                    startHour = hour,
+                    startMinute = minute,
+                    leadMinutes = 10,
+                    title = slot.title,
+                )
+                RadioAlarmScheduler.scheduleProgramReminder(getApplication(), reminder)
+                current + reminder
+            }
+            prefsRepo.saveProgramReminders(updated)
+        }
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
@@ -312,6 +529,72 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         isPermissionsDialogOpen.value = false
         viewModelScope.launch {
             prefsRepo.setOnboardingCompleted(true)
+        }
+    }
+
+    /**
+     * F6: On-demand clean spoken summary of what is playing, live DJ, and next song
+     * without interrupting or ducking the radio stream.
+     */
+    fun announceWhatIsPlaying() {
+        val metadata = RadioServiceBridge.liveMetadata.value
+        val track = metadata.currentTrack
+        val dj = metadata.djName.trim()
+        val next = metadata.nextTrack
+
+        val summary = buildString {
+            if (track != null) {
+                append("Sonando ahora: ")
+                append(track.title)
+                if (track.artist.isNotBlank() && track.artist != StationConfig.STATION_NAME) {
+                    append(", de ")
+                    append(track.artist)
+                }
+                append(".")
+            } else {
+                append("Escuchando ${StationConfig.STATION_NAME} en vivo.")
+            }
+            if (dj.isNotBlank()) {
+                append(" En cabina en vivo: ")
+                append(dj)
+                append(".")
+            }
+            if (next != null) {
+                append(" A continuación: ")
+                append(next.displayLine)
+                append(".")
+            }
+        }
+
+        announcementState.update {
+            AnnouncementBundle(message = summary, sequence = it.sequence + 1)
+        }
+        announcementClearJob?.cancel()
+        announcementClearJob = viewModelScope.launch {
+            delay(5_000L)
+            announcementState.update { it.copy(message = null) }
+        }
+    }
+
+    fun refreshCacheSize() {
+        viewModelScope.launch {
+            val bytes = BahiaRadioApplication.computeCacheSizeBytes(getApplication())
+            val label = when {
+                bytes < 1024L -> "0 KB"
+                bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
+                else -> String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
+            }
+            cacheUiState.update { it.copy(sizeLabel = label) }
+        }
+    }
+
+    fun clearAppCaches() {
+        viewModelScope.launch {
+            BahiaRadioApplication.clearAppCaches(getApplication())
+            refreshCacheSize()
+            cacheUiState.update {
+                it.copy(statusMessage = "Caché temporal limpiada. Tus favoritas y ajustes siguen intactos.")
+            }
         }
     }
 
@@ -358,7 +641,9 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun searchSongCatalog() {
         val currentQuery = songRequestState.value.query.trim()
-        viewModelScope.launch {
+        // C6: Cancel any prior in-flight search so slow older responses never overwrite newer results
+        songSearchJob?.cancel()
+        songSearchJob = viewModelScope.launch {
             songRequestState.update {
                 it.copy(
                     isSearching = true,
@@ -549,33 +834,64 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAudioProfile(profile: AudioProfile) {
+        viewModelScope.launch {
+            prefsRepo.setAudioProfile(profile)
+            playerController.applyAudioProfile(profile)
+        }
+    }
+
     override fun onCleared() {
+        RadioServiceBridge.setUiVisible(false)
         playerController.release()
         super.onCleared()
     }
 
-    private data class SheetFlagsBundle(
+    private data class SheetPrimaryFlags(
         val tab: RadioTab,
         val settingsOpen: Boolean,
         val sleepTimerOpen: Boolean,
+        val radioAlarmOpen: Boolean,
+    )
+
+    private data class SheetSecondaryFlags(
         val permissionsOpen: Boolean,
         val aboutOpen: Boolean,
+        val songRequest: SongRequestUiState,
     )
 
     private data class ModalUiBundle(
         val tab: RadioTab,
         val settingsOpen: Boolean,
         val sleepTimerOpen: Boolean,
+        val radioAlarmOpen: Boolean,
         val permissionsOpen: Boolean,
         val aboutOpen: Boolean,
         val songRequest: SongRequestUiState,
     )
 
-    private data class CatalogUiBundle(
-        val history: List<HistoryTrack>,
+    private data class UserLibraryBundle(
+        val catalog: StationCatalogUiState,
         val favorites: List<FavoriteSong>,
+        val radioAlarm: RadioAlarmConfig,
+        val programReminders: List<ProgramReminder>,
         val sleepTimer: SleepTimerStatus,
+    )
+
+    private data class CacheUiBundle(
+        val sizeLabel: String = "Calculando…",
+        val statusMessage: String? = null,
+    )
+
+    private data class AnnouncementBundle(
+        val message: String? = null,
+        val sequence: Int = 0,
+    )
+
+    private data class ExtrasUiBundle(
         val colors: DynamicBackdropColors,
-        val nowMs: Long,
+        val cacheUi: CacheUiBundle,
+        val announcement: AnnouncementBundle,
+        val appUpdate: AppUpdateUiState,
     )
 }

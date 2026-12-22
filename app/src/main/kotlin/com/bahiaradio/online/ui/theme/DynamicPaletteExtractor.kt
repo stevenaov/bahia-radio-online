@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.ui.graphics.Color
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +19,8 @@ object DynamicPaletteExtractor {
     ): DynamicBackdropColors = withContext(Dispatchers.IO) {
         if (artworkUrl.isNullOrBlank()) return@withContext DynamicBackdropColors()
 
-        val loader = ImageLoader(context)
-        val request = ImageRequest.Builder(context)
+        val loader = context.applicationContext.imageLoader
+        val request = ImageRequest.Builder(context.applicationContext)
             .data(artworkUrl)
             .allowHardware(false)
             .size(160)

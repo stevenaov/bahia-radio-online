@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -29,9 +30,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,11 +42,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bahiaradio.online.data.AppUpdateManager
 import com.bahiaradio.online.data.InstallLaunchResult
 import com.bahiaradio.online.data.StationConfig
+import com.bahiaradio.online.player.AudioProfileManager
+import com.bahiaradio.online.player.LiveDjNotifier
 import com.bahiaradio.online.ui.RadioTab
 import com.bahiaradio.online.ui.RadioViewModel
 import com.bahiaradio.online.ui.components.AboutBottomSheet
@@ -51,6 +58,7 @@ import com.bahiaradio.online.ui.components.AmbientBackground
 import com.bahiaradio.online.ui.components.FirstLaunchPermissionsDialog
 import com.bahiaradio.online.ui.components.FloatingLiquidMiniPlayer
 import com.bahiaradio.online.ui.components.FloatingLiquidNavBar
+import com.bahiaradio.online.ui.components.RadioAlarmBottomSheet
 import com.bahiaradio.online.ui.components.SettingsBottomSheet
 import com.bahiaradio.online.ui.components.SleepTimerBottomSheet
 import com.bahiaradio.online.ui.components.SongRequestBottomSheet
@@ -63,6 +71,8 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 class MainActivity : ComponentActivity() {
 
+    private val radioViewModel: RadioViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -71,20 +81,52 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
 
+        handleLaunchIntent(intent)
+
         setContent {
             BahiaRadioTheme {
-                BahiaRadioApp()
+                BahiaRadioApp(viewModel = radioViewModel)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(LiveDjNotifier.EXTRA_AUTO_PLAY, false) == true) {
+            intent.removeExtra(LiveDjNotifier.EXTRA_AUTO_PLAY)
+            radioViewModel.handleExternalAutoPlay()
         }
     }
 }
 
 @Composable
 private fun BahiaRadioApp(
-    viewModel: RadioViewModel = viewModel(),
+    viewModel: RadioViewModel,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // C5: Inform service & ViewModel when UI enters foreground/background for adaptive polling
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.onUiForegroundChanged(true)
+                Lifecycle.Event.ON_STOP -> viewModel.onUiForegroundChanged(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.onUiForegroundChanged(false)
+        }
+    }
 
     // Kyant0 Backdrop layer samples the dynamic dark ambient background behind all Liquid Glass controls
     val backdrop = rememberLayerBackdrop()
@@ -92,7 +134,14 @@ private fun BahiaRadioApp(
     val shareStation: () -> Unit = {
         shareBahiaRadio(
             context = context,
-            currentSong = uiState.metadata.currentTrack?.displayLine,
+            songLine = uiState.metadata.currentTrack?.displayLine,
+        )
+    }
+
+    val shareSpecificSong: (String) -> Unit = { songLine ->
+        shareBahiaRadio(
+            context = context,
+            songLine = songLine,
         )
     }
 
@@ -100,6 +149,10 @@ private fun BahiaRadioApp(
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
+    }
+
+    val systemEqualizerIntent = remember(uiState.audioSessionId) {
+        AudioProfileManager.buildSystemEqualizerIntent(context, uiState.audioSessionId)
     }
 
     var dockEntered by rememberSaveable { mutableStateOf(!uiState.preferences.liquidGlassEnabled) }
@@ -152,6 +205,7 @@ private fun BahiaRadioApp(
                     onToggleFavorite = viewModel::toggleCurrentTrackFavorite,
                     onOpenSleepTimer = viewModel::openSleepTimer,
                     onReconnect = viewModel::reconnectStream,
+                    onAnnounceWhatIsPlaying = viewModel::announceWhatIsPlaying,
                     onShare = shareStation,
                     onRequestSong = { viewModel.openSongRequest() },
                     onOpenSettings = viewModel::openSettings,
@@ -162,9 +216,15 @@ private fun BahiaRadioApp(
                     backdrop = backdrop,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onShare = shareStation,
+                    onShareSong = shareSpecificSong,
                     onRequestSong = viewModel::openSongRequest,
                     onToggleFavoriteTrack = viewModel::toggleTrackFavorite,
                     onRemoveFavorite = viewModel::removeFavorite,
+                    onToggleProgramReminder = viewModel::toggleProgramReminder,
+                    onOpenRadioAlarm = viewModel::openRadioAlarm,
+                    onRefreshStation = viewModel::refreshStationCatalog,
+                    onRetryHistory = viewModel::retryHistory,
+                    onRetrySchedule = viewModel::retrySchedule,
                     onOpenUrl = openExternalUrl,
                     onOpenSettings = viewModel::openSettings,
                     onOpenAbout = viewModel::openAbout,
@@ -218,15 +278,26 @@ private fun BahiaRadioApp(
                 preferences = uiState.preferences,
                 activeStream = uiState.activeStream,
                 sleepTimer = uiState.sleepTimer,
+                radioAlarm = uiState.radioAlarm,
+                cacheSizeLabel = uiState.cacheSizeLabel,
+                cacheStatusMessage = uiState.cacheStatusMessage,
                 appUpdate = uiState.appUpdate,
                 backdrop = backdrop,
                 onLiquidGlassChanged = viewModel::setLiquidGlassEnabled,
                 onAutoPlayChanged = viewModel::setAutoPlayOnStart,
                 onLiveDjAlertsChanged = viewModel::setLiveDjAlertsEnabled,
                 onStreamPreferenceChanged = viewModel::setStreamPreference,
+                onAudioProfileChanged = viewModel::setAudioProfile,
+                onOpenSystemEqualizer = systemEqualizerIntent?.let { eqIntent ->
+                    {
+                        runCatching { context.startActivity(eqIntent) }
+                    }
+                },
                 onReconnect = viewModel::reconnectStream,
                 onOpenSleepTimer = viewModel::openSleepTimer,
+                onOpenRadioAlarm = viewModel::openRadioAlarm,
                 onOpenPermissions = viewModel::openPermissionsDialog,
+                onClearCache = viewModel::clearAppCaches,
                 onOpenAbout = viewModel::openAbout,
                 onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
                 onOpenAvailableUpdate = viewModel::openUpdateDialog,
@@ -254,6 +325,17 @@ private fun BahiaRadioApp(
                 onSelectEndOfTrack = viewModel::setSleepTimerEndOfTrack,
                 onCancelTimer = viewModel::cancelSleepTimer,
                 onDismiss = viewModel::closeSleepTimer,
+            )
+        }
+
+        // 5b. Radio Alarm Bottom Sheet (F8)
+        if (uiState.isRadioAlarmOpen) {
+            RadioAlarmBottomSheet(
+                config = uiState.radioAlarm,
+                liquidGlassEnabled = uiState.preferences.liquidGlassEnabled,
+                backdrop = backdrop,
+                onSave = viewModel::saveRadioAlarm,
+                onDismiss = viewModel::closeRadioAlarm,
             )
         }
 
@@ -316,12 +398,12 @@ private fun BahiaRadioApp(
 
 private fun shareBahiaRadio(
     context: Context,
-    currentSong: String?,
+    songLine: String?,
 ) {
-    val shareMessage = if (!currentSong.isNullOrBlank()) {
+    val shareMessage = if (!songLine.isNullOrBlank()) {
         context.getString(
             R.string.share_message_with_song,
-            currentSong,
+            songLine,
             StationConfig.PUBLIC_PAGE_URL,
         )
     } else {

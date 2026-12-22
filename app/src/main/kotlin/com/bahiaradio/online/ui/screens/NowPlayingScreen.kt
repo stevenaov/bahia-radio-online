@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +47,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -107,6 +108,7 @@ fun NowPlayingScreen(
     onToggleFavorite: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onReconnect: () -> Unit,
+    onAnnounceWhatIsPlaying: () -> Unit,
     onShare: () -> Unit,
     onRequestSong: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -121,6 +123,16 @@ fun NowPlayingScreen(
         else -> StationConfig.STATION_SLOGAN
     }
     val liveDjName = uiState.metadata.djName.trim()
+    val view = LocalView.current
+
+    // F6: Trigger polite system announcement whenever user taps "¿Qué suena?"
+    LaunchedEffect(uiState.announcementSeq) {
+        val msg = uiState.whatIsPlayingAnnouncement
+        if (uiState.announcementSeq > 0 && !msg.isNullOrBlank()) {
+            @Suppress("DEPRECATION")
+            view.announceForAccessibility(msg)
+        }
+    }
 
     val statusText = when {
         uiState.statusNotice != null -> uiState.statusNotice
@@ -130,7 +142,7 @@ fun NowPlayingScreen(
         else -> "FUERA DEL AIRE"
     }
 
-    val talkBackNowPlayingDescription = buildString {
+    val nowPlayingDescription = buildString {
         append(if (uiState.metadata.isOnline) "En el aire. " else "Fuera del aire. ")
         if (liveDjName.isNotBlank()) {
             append("Locutor en cabina en vivo: ")
@@ -199,7 +211,7 @@ fun NowPlayingScreen(
             .padding(top = 12.dp, bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Top minimal header bar (perfectly circular Liquid Glass buttons with proper text weight)
+        // Top minimal header bar (perfectly circular 40.dp Liquid Glass buttons with proper text weight)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -252,6 +264,22 @@ fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // F6: On-demand "¿Qué suena?" quick summary button
+                LiquidGlassIconButton(
+                    onClick = onAnnounceWhatIsPlaying,
+                    backdrop = backdrop,
+                    liquidGlassEnabled = liquidGlass,
+                    size = 40.dp,
+                    contentDescription = "Anunciar qué canción suena ahora",
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = BahiaTextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
                 LiquidGlassIconButton(
                     onClick = onShare,
                     backdrop = backdrop,
@@ -279,6 +307,39 @@ fun NowPlayingScreen(
                         contentDescription = null,
                         tint = BahiaTextPrimary,
                         modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        // F6: Clean transient summary banner when user taps "¿Qué suena?"
+        AnimatedVisibility(
+            visible = !uiState.whatIsPlayingAnnouncement.isNullOrBlank(),
+            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+            exit = fadeOut(tween(180)) + shrinkVertically(tween(180)),
+        ) {
+            uiState.whatIsPlayingAnnouncement?.let { announcement ->
+                Row(
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(BahiaAccentBlue.copy(alpha = 0.16f))
+                        .border(1.dp, BahiaAccentBlue.copy(alpha = 0.42f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = BahiaAccentBlue,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = announcement,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BahiaTextPrimary,
                     )
                 }
             }
@@ -321,7 +382,7 @@ fun NowPlayingScreen(
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        // Unified Now Playing Row: Favorite (left) | Title & Artist (center, TalkBack merged) | Sleep Timer (right)
+        // Unified Now Playing Row: Favorite (left) | Title & Artist (center, merged) | Sleep Timer (right)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -336,15 +397,16 @@ fun NowPlayingScreen(
             val canFavorite = currentTrack != null
 
             LiquidGlassIconButton(
-                onClick = { if (canFavorite) onToggleFavorite() },
+                onClick = onToggleFavorite,
                 backdrop = backdrop,
                 liquidGlassEnabled = liquidGlass,
                 size = 40.dp,
+                enabled = canFavorite,
                 tint = if (isFavorite) BahiaLiveRed else Color.Unspecified,
-                contentDescription = if (isFavorite) {
-                    "Quitar $displayTitle de canciones favoritas"
-                } else {
-                    "Guardar $displayTitle en canciones favoritas"
+                contentDescription = when {
+                    !canFavorite -> "Guardar en favoritas disponible al cargar canción"
+                    isFavorite -> "Quitar $displayTitle de canciones favoritas"
+                    else -> "Guardar $displayTitle en canciones favoritas"
                 },
                 stateDescription = if (isFavorite) "En favoritas" else "No guardada",
             ) {
@@ -372,7 +434,7 @@ fun NowPlayingScreen(
                     .weight(1f)
                     .semantics(mergeDescendants = true) {
                         liveRegion = LiveRegionMode.Polite
-                        contentDescription = talkBackNowPlayingDescription
+                        contentDescription = nowPlayingDescription
                     },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -429,25 +491,33 @@ fun NowPlayingScreen(
             }
         }
 
-        if (uiState.statusNotice != null || uiState.sleepTimer.isActive) {
+        // C1: Only transient network/status notices use LiveRegionMode.Polite; NEVER the ticking timer!
+        if (uiState.statusNotice != null) {
             Spacer(modifier = Modifier.height(8.dp))
-            val infoLine = uiState.statusNotice
-                ?: "Temporizador activo • ${uiState.sleepTimer.formattedBadge()}"
             Text(
-                text = infoLine,
+                text = uiState.statusNotice,
                 style = MaterialTheme.typography.labelMedium,
                 color = uiState.dynamicColors.accent,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
+        } else if (uiState.sleepTimer.isActive) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Temporizador activo • ${uiState.sleepTimer.formattedBadge()}",
+                style = MaterialTheme.typography.labelMedium,
+                color = uiState.dynamicColors.accent,
+                textAlign = TextAlign.Center,
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Editorial live waveform bar (inspired by reference design)
+        // C5: Self-contained live waveform bar with isolated 1-second local clock
         LiveWaveformBar(
-            elapsedSeconds = uiState.estimatedElapsedSeconds,
+            baseElapsedSeconds = uiState.metadata.elapsedSeconds,
             durationSeconds = uiState.metadata.durationSeconds,
+            fetchedAtElapsedRealtimeMs = uiState.metadata.fetchedAtElapsedRealtimeMs,
             isPlaying = uiState.isPlaying,
             accentColor = uiState.dynamicColors.accent,
             modifier = Modifier.fillMaxWidth(),
@@ -731,16 +801,21 @@ private fun LiveDjBanner(
 
 @Composable
 private fun PulsingLiveDot(isLive: Boolean) {
-    val transition = rememberInfiniteTransition(label = "liveDot")
-    val alpha by transition.animateFloat(
-        initialValue = if (isLive) 0.45f else 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "liveDotAlpha",
-    )
+    val alpha = if (isLive) {
+        val transition = rememberInfiniteTransition(label = "liveDot")
+        val animated by transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "liveDotAlpha",
+        )
+        animated
+    } else {
+        0.55f
+    }
 
     Box(
         modifier = Modifier

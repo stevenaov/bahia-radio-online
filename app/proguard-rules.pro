@@ -17,8 +17,13 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Keep Media3 Playback Service & custom session components
+# Keep Application, Services, Receivers, and Widget Provider
+-keep class com.bahiaradio.online.BahiaRadioApplication { *; }
 -keep class com.bahiaradio.online.player.RadioPlaybackService { *; }
+-keep class com.bahiaradio.online.tile.RadioQuickTileService { *; }
+-keep class com.bahiaradio.online.widget.BahiaRadioWidgetProvider { *; }
+-keep class com.bahiaradio.online.alarm.RadioAlarmReceiver { *; }
+-keep class com.bahiaradio.online.alarm.BootRescheduleReceiver { *; }
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
 

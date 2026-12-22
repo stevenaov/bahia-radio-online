@@ -24,7 +24,7 @@ import kotlin.math.sin
 
 /**
  * Rich, subtle dark backdrop tinted dynamically from the active album artwork palette.
- * Provides vibrant color depth behind Liquid Glass buttons without distracting from text.
+ * Pauses its continuous drift animation while playback is paused to conserve GPU & battery.
  */
 @Composable
 fun AmbientBackground(
@@ -58,16 +58,21 @@ fun AmbientBackground(
         label = "accentGlowColor",
     )
 
-    val transition = rememberInfiniteTransition(label = "ambientDrift")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isPlaying) 16_000 else 28_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ambientPhase",
-    )
+    val phase = if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "ambientDrift")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "ambientPhase",
+        )
+        animated
+    } else {
+        0.4f
+    }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(color = BahiaObsidian)

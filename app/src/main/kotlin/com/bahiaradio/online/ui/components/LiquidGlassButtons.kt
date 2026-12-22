@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -25,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -36,6 +36,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -70,13 +71,14 @@ fun LiquidGlassIconButton(
     size: Dp = 52.dp,
     tint: Color = Color.Unspecified,
     stateDescription: String? = null,
+    enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
+        targetValue = if (isPressed && enabled) 0.92f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "glassIconScale",
     )
@@ -103,7 +105,7 @@ fun LiquidGlassIconButton(
                         drawRect(tint, blendMode = BlendMode.Hue)
                         drawRect(tint.copy(alpha = 0.28f))
                     }
-                    drawRect(Color.White.copy(alpha = if (isPressed) 0.18f else 0.09f))
+                    drawRect(Color.White.copy(alpha = if (isPressed && enabled) 0.18f else 0.09f))
                 },
             )
             .border(width = 1.dp, brush = SpecularGlassBorder, shape = CircleShape)
@@ -120,6 +122,7 @@ fun LiquidGlassIconButton(
         modifier = modifier
             .requiredSize(size)
             .aspectRatio(1f)
+            .alpha(if (enabled) 1f else 0.45f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -131,8 +134,12 @@ fun LiquidGlassIconButton(
                 if (stateDescription != null) {
                     this.stateDescription = stateDescription
                 }
+                if (!enabled) {
+                    this.disabled()
+                }
             }
             .clickable(
+                enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {

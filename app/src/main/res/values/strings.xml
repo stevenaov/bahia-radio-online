@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">Bahía Radio Online</string>
     <string name="station_slogan">Siempre contigo</string>
+    <string name="qs_tile_label">Bahía Radio</string>
+    <string name="widget_name">Bahía Radio Online</string>
+    <string name="widget_description">Control en vivo y canción actual de Bahía Radio Online</string>
     <string name="cd_play_radio">Reproducir Bahía Radio Online</string>
     <string name="cd_pause_radio">Pausar transmisión en vivo</string>
     <string name="cd_share_station">Compartir Bahía Radio Online</string>

@@ -32,6 +32,29 @@ class TrackParserTest {
     }
 
     @Test
+    fun decodesNumericHexAndSpanishHtmlEntities() {
+        val decoded = TrackParser.unescapeHtml("Canci&oacute;n de Espa&ntilde;a &#161;Hola! &#x2014; &quot;Vivo&quot;")
+        assertEquals("Canción de España ¡Hola! — \"Vivo\"", decoded)
+    }
+
+    @Test
+    fun cleansSlashSeparatedVideoClipNoise() {
+        val parsed = TrackParser.parse(
+            "Daniela Romo / Quiero amanecer con alguien / Video Clip Oficial HD Alta Definicion",
+        )
+        assertNotNull(parsed)
+        assertEquals("Daniela Romo", parsed!!.artist)
+        assertEquals("Quiero amanecer con alguien", parsed.title)
+    }
+
+    @Test
+    fun stripsMultiChannelPrefixesLikeYouMoreTv() {
+        val parsed = TrackParser.parse("YouMoreTv - Espectáculo - ROCÍO DURCAL \"COMO TU MUJER\"")
+        assertNotNull(parsed)
+        assertEquals("ROCÍO DURCAL \"COMO TU MUJER\"", parsed!!.title)
+    }
+
+    @Test
     fun returnsNullOnBlankInput() {
         assertNull(TrackParser.parse("   "))
     }

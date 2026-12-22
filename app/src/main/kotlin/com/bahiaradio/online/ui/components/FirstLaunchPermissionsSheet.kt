@@ -111,6 +111,7 @@ fun FirstLaunchPermissionsDialog(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var status by remember { mutableStateOf(readAppPermissionsStatus(context)) }
+    var notificationPromptTried by remember { mutableStateOf(false) }
 
     // Refresh permission checklist immediately whenever user returns from Android system settings
     DisposableEffect(lifecycleOwner) {
@@ -123,16 +124,42 @@ fun FirstLaunchPermissionsDialog(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val openAppNotificationSettings: () -> Unit = {
+        val settingsIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        runCatching {
+            context.startActivity(settingsIntent)
+        }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}"),
+                    ),
+                )
+            }
+        }
+    }
+
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = {
+        onResult = { granted ->
             status = readAppPermissionsStatus(context)
+            if (!granted && notificationPromptTried) {
+                openAppNotificationSettings()
+            }
+            notificationPromptTried = true
         },
     )
 
     val requestNotifications: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (notificationPromptTried) {
+                openAppNotificationSettings()
+            } else {
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 
@@ -203,7 +230,7 @@ fun FirstLaunchPermissionsDialog(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 PermissionRow(
                     title = "Notificaciones y pantalla bloqueada",
-                    subtitle = "Muestra controles de Play/Pausa y la canción actual",
+                    subtitle = "Muestra controles de Play/Pausa, avisos de cabina y recordatorios",
                     icon = Icons.Rounded.Notifications,
                     granted = status.notificationsGranted,
                     onClick = requestNotifications,
