@@ -9,19 +9,19 @@ class DeepLinkRouterTest {
     fun verifiedLiveLinksTriggerAutoPlayLive() {
         assertEquals(
             DeepLinkAction.OpenAndPlayLive,
-            DeepLinkRouter.parse("https://stevenaov.github.io/bahia-radio-online"),
+            DeepLinkRouter.parse("https://bahiaradio-online.github.io"),
         )
         assertEquals(
             DeepLinkAction.OpenAndPlayLive,
-            DeepLinkRouter.parse("https://stevenaov.github.io/bahia-radio-online/"),
+            DeepLinkRouter.parse("https://bahiaradio-online.github.io/"),
         )
         assertEquals(
             DeepLinkAction.OpenAndPlayLive,
-            DeepLinkRouter.parse("https://stevenaov.github.io/bahia-radio-online/envivo"),
+            DeepLinkRouter.parse("https://bahiaradio-online.github.io/envivo"),
         )
         assertEquals(
             DeepLinkAction.OpenAndPlayLive,
-            DeepLinkRouter.parse("https://stevenaov.github.io/bahia-radio-online/envivo/"),
+            DeepLinkRouter.parse("https://bahiaradio-online.github.io/bahia-radio-online/envivo"),
         )
     }
 
@@ -29,11 +29,11 @@ class DeepLinkRouterTest {
     fun requestLinksOpenSongRequestWithOptionalQuery() {
         assertEquals(
             DeepLinkAction.OpenSongRequest(prefillQuery = null),
-            DeepLinkRouter.parse("https://stevenaov.github.io/bahia-radio-online/pedir"),
+            DeepLinkRouter.parse("https://bahiaradio-online.github.io/pedir"),
         )
         assertEquals(
             DeepLinkAction.OpenSongRequest(prefillQuery = "David Bisbal"),
-            DeepLinkRouter.parse("https://stevenaov.github.io/bahia-radio-online/pedir?q=David+Bisbal"),
+            DeepLinkRouter.parse("https://bahiaradio-online.github.io/pedir?q=David+Bisbal"),
         )
     }
 
@@ -41,7 +41,7 @@ class DeepLinkRouterTest {
     fun stationAndCustomSchemeLinksRouteCleanly() {
         assertEquals(
             DeepLinkAction.OpenStationTab,
-            DeepLinkRouter.parse("https://stevenaov.github.io/bahia-radio-online/programacion"),
+            DeepLinkRouter.parse("https://bahiaradio-online.github.io/programacion"),
         )
         assertEquals(
             DeepLinkAction.OpenAndPlayLive,
@@ -55,8 +55,8 @@ class DeepLinkRouterTest {
 
     @Test
     fun ignoresUnrelatedHostsAndInvalidUrls() {
-        assertEquals(DeepLinkAction.None, DeepLinkRouter.parse("https://example.com/bahia-radio-online/envivo"))
-        assertEquals(DeepLinkAction.None, DeepLinkRouter.parse("https://stevenaov.github.io/otro-repo"))
+        assertEquals(DeepLinkAction.None, DeepLinkRouter.parse("https://example.com/envivo"))
+        assertEquals(DeepLinkAction.None, DeepLinkRouter.parse("https://stevenaov.github.io/bahia-radio-online/envivo"))
         assertEquals(DeepLinkAction.None, DeepLinkRouter.parse(null))
         assertEquals(DeepLinkAction.None, DeepLinkRouter.parse("   "))
     }

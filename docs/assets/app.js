@@ -8,9 +8,9 @@ const STATION = {
   publicPageUrl: "https://services.forcelatinradio.com/radio/bahia-radio-online",
   whatsappBase: "https://wa.me/593998849339",
   facebookUrl: "https://www.facebook.com/share/1CArSK2yKb/",
-  githubReleaseApi: "https://api.github.com/repos/stevenaov/bahia-radio-online/releases/latest",
-  githubReleasesUrl: "https://github.com/stevenaov/bahia-radio-online/releases/latest",
-  smartLiveUrl: "https://stevenaov.github.io/bahia-radio-online/envivo",
+  githubReleaseApi: "https://api.github.com/repos/bahiaradio-online/bahia-radio-online/releases/latest",
+  githubReleasesUrl: "https://github.com/bahiaradio-online/bahia-radio-online/releases/latest",
+  smartLiveUrl: "https://bahiaradio-online.github.io/envivo",
   packageName: "com.bahiaradio.online",
 };
 
@@ -59,7 +59,7 @@ const state = {
     raw: "",
   },
   release: {
-    tagName: "v1.5.1",
+    tagName: "v1.5.2",
     apkUrl: STATION.githubReleasesUrl,
     sizeLabel: "~3.6 MB",
   },
@@ -587,9 +587,9 @@ function setupOpenInAppFallback() {
     return;
   }
   const route = document.body.dataset.route || "envivo";
-  const path = route === "pedir" ? "bahia-radio-online/pedir" : "bahia-radio-online/envivo";
+  const path = route === "pedir" ? "pedir" : "envivo";
   const fallback = encodeURIComponent(state.release.apkUrl || STATION.githubReleasesUrl);
-  el.openAppBtn.href = `intent://stevenaov.github.io/${path}#Intent;scheme=https;package=${STATION.packageName};S.browser_fallback_url=${fallback};end`;
+  el.openAppBtn.href = `intent://bahiaradio-online.github.io/${path}#Intent;scheme=https;package=${STATION.packageName};S.browser_fallback_url=${fallback};end`;
   el.openAppBtn.hidden = false;
 }
 

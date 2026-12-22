@@ -28,7 +28,7 @@ object StationConfig {
     const val HISTORY_POLL_INTERVAL_MS = 35_000L
 
     // Official GitHub Releases repository & GitHub Pages smart App Links
-    const val GITHUB_OWNER = "stevenaov"
+    const val GITHUB_OWNER = "bahiaradio-online"
     const val GITHUB_REPO = "bahia-radio-online"
     const val GITHUB_REPO_URL =
         "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
@@ -37,11 +37,11 @@ object StationConfig {
     const val GITHUB_RELEASES_URL =
         "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     const val SMART_LINK_BASE_URL =
-        "https://$GITHUB_OWNER.github.io/$GITHUB_REPO/"
+        "https://$GITHUB_OWNER.github.io/"
     const val SMART_LIVE_URL =
-        "https://$GITHUB_OWNER.github.io/$GITHUB_REPO/envivo"
+        "https://$GITHUB_OWNER.github.io/envivo"
     const val SMART_REQUEST_URL =
-        "https://$GITHUB_OWNER.github.io/$GITHUB_REPO/pedir"
+        "https://$GITHUB_OWNER.github.io/pedir"
 
     fun buildWhatsAppGreetingUrl(currentSong: String?): String {
         val message = if (!currentSong.isNullOrBlank()) {

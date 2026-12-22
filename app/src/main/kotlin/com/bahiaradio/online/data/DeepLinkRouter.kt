@@ -12,13 +12,13 @@ sealed interface DeepLinkAction {
 }
 
 /**
- * Pure Kotlin router for verified Android App Links (`https://stevenaov.github.io/bahia-radio-online/...`)
+ * Pure Kotlin router for verified Android App Links (`https://bahiaradio-online.github.io/...`)
  * and fallback custom scheme links (`bahiaradio://...`).
  */
 object DeepLinkRouter {
 
-    private const val VERIFIED_HOST = "stevenaov.github.io"
-    private const val REPO_PATH_PREFIX = "/bahia-radio-online"
+    private const val VERIFIED_HOST = "bahiaradio-online.github.io"
+    private const val LEGACY_REPO_PREFIX = "bahia-radio-online"
 
     fun parse(rawUrl: String?): DeepLinkAction {
         val trimmed = rawUrl?.trim().orEmpty()
@@ -36,17 +36,12 @@ object DeepLinkRouter {
         }
 
         if (scheme == "https" && host == VERIFIED_HOST) {
-            val normalizedPath = rawPath.trimEnd('/')
-            if (!normalizedPath.equals(REPO_PATH_PREFIX, ignoreCase = true) &&
-                !normalizedPath.startsWith("$REPO_PATH_PREFIX/", ignoreCase = true)
-            ) {
-                return DeepLinkAction.None
+            var subPath = rawPath.trim('/').lowercase()
+            if (subPath == LEGACY_REPO_PREFIX) {
+                subPath = ""
+            } else if (subPath.startsWith("$LEGACY_REPO_PREFIX/")) {
+                subPath = subPath.removePrefix("$LEGACY_REPO_PREFIX/")
             }
-
-            val subPath = normalizedPath
-                .drop(REPO_PATH_PREFIX.length)
-                .trim('/')
-                .lowercase()
             return routeSegment(subPath, queryMap)
         }
 

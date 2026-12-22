@@ -8,8 +8,8 @@ Documento de contexto técnico, visual y de producto para continuar el desarroll
 
 - **Aplicación:** Bahía Radio Online (*«Siempre contigo»*)
 - **Application ID / Namespace:** `com.bahiaradio.online`
-- **Repositorio público:** `https://github.com/stevenaov/bahia-radio-online`
-- **Enlace inteligente / GitHub Pages:** `https://stevenaov.github.io/bahia-radio-online/envivo` (verificación raíz en `stevenaov/stevenaov.github.io/.well-known/assetlinks.json`)
+- **Repositorio público:** `https://github.com/bahiaradio-online/bahia-radio-online`
+- **Enlace inteligente / GitHub Pages:** `https://bahiaradio-online.github.io/envivo` (verificación raíz en `bahiaradio-online/bahiaradio-online.github.io/.well-known/assetlinks.json`)
 - **Versión actual:** `v1.5.1` (`versionCode = 8`, Release firmado vía GitHub Actions en GitHub Releases)
 - **Plan de evolución:** ver `ROADMAP.md`
 - **Convención de commits:** escribir **siempre los mensajes de commit en español**.
@@ -41,8 +41,8 @@ La emisora opera sobre **Broadcast One v0.84.3** (ForceLatinRadio). Todos los en
   - Facebook: `https://www.facebook.com/share/1CArSK2yKb/`
 
 ### Actualizaciones automáticas (GitHub Releases)
-- **API pública:** `https://api.github.com/repos/stevenaov/bahia-radio-online/releases/latest`
-- **Página latest:** `https://github.com/stevenaov/bahia-radio-online/releases/latest`
+- **API pública:** `https://api.github.com/repos/bahiaradio-online/bahia-radio-online/releases/latest`
+- **Página latest:** `https://github.com/bahiaradio-online/bahia-radio-online/releases/latest`
 - Descarga atómica (`.part` → `.apk`), sanitización del nombre de archivo, verificación de tamaño y limpieza automática de APKs obsoletos en `cacheDir/updates/`.
 
 ---
