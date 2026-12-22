@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pedir una canción • Bahía Radio Online</title>
+  <meta name="description" content="Pide tu canción favorita en Bahía Radio Online desde la app oficial Android o en el catálogo en línea.">
+  <meta name="theme-color" content="#06090F">
+
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_EC">
+  <meta property="og:site_name" content="Bahía Radio Online">
+  <meta property="og:title" content="Pide tu canción • Bahía Radio Online">
+  <meta property="og:description" content="Busca y pide tu canción favorita en Bahía Radio Online — Siempre contigo.">
+  <meta property="og:url" content="https://stevenaov.github.io/bahia-radio-online/pedir">
+  <meta property="og:image" content="https://stevenaov.github.io/bahia-radio-online/assets/og-cover.png">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="icon" type="image/svg+xml" href="../assets/bahia-logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/styles.css">
+</head>
+<body data-route="pedir">
+  <div class="ambient-canvas" aria-hidden="true">
+    <div class="ambient-orb ambient-orb--one"></div>
+    <div class="ambient-orb ambient-orb--two"></div>
+  </div>
+
+  <div class="shell" style="max-width:680px;padding-top:34px;">
+    <section class="glass-panel" style="text-align:center;">
+      <img src="../assets/bahia-logo.svg" alt="Logo oficial de Bahía Radio Online" width="76" height="76" style="border-radius:18px;background:#fff;padding:6px;">
+      <div class="card-kicker" style="justify-content:center;margin-top:16px;">CATÁLOGO OFICIAL</div>
+      <h1 class="card-title" style="font-size:1.75rem;">Pide tu canción en Bahía Radio Online</h1>
+      <p class="card-desc" style="max-width:460px;margin:8px auto 22px;">
+        Si tienes la app instalada se abrirá directo el buscador de canciones. También puedes pedir ahora mismo desde tu navegador o descargar la app oficial.
+      </p>
+
+      <div class="cta-stack">
+        <a
+          href="https://services.forcelatinradio.com/pedir/bahia-radio-online/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="pill-btn pill-btn--primary"
+        >
+          <span>Abrir catálogo para pedir canción</span>
+        </a>
+
+        <a id="open-app-btn" href="#" class="pill-btn" hidden>
+          <span>Abrir en la app Bahía Radio</span>
+        </a>
+
+        <a href="../envivo" class="pill-btn">
+          <span>Escuchar radio en vivo aquí</span>
+        </a>
+
+        <a
+          id="apk-download-main"
+          href="https://github.com/stevenaov/bahia-radio-online/releases/latest"
+          class="pill-btn"
+        >
+          <span data-apk-label>Descargar App Android (APK)</span>
+        </a>
+      </div>
+    </section>
+  </div>
+
+  <script src="../assets/app.js" defer></script>
+</body>
+</html>

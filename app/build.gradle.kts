@@ -27,21 +27,21 @@ android {
     applicationId = "com.bahiaradio.online"
     minSdk = 26
     targetSdk = 36
-    versionCode = 7
-    versionName = "1.5.0"
+    versionCode = 8
+    versionName = "1.5.1"
   }
 
   signingConfigs {
     create("release") {
       val ksFile = rootProject.file("keystore/bahia-radio-release.jks")
-      val storePass = resolveSigningValue("BAHIA_KS_PASS", "storePassword")
-      val keyAliasVal = resolveSigningValue("BAHIA_KEY_ALIAS", "keyAlias")
-      val keyPass = resolveSigningValue("BAHIA_KEY_PASS", "keyPassword")
-      if (ksFile.exists() && storePass != null && keyAliasVal != null && keyPass != null) {
+      val storeCredential = resolveSigningValue("BAHIA_KS_PASS", "storePassword")
+      val aliasValue = resolveSigningValue("BAHIA_KEY_ALIAS", "keyAlias")
+      val signingCredential = resolveSigningValue("BAHIA_KEY_PASS", "keyPassword")
+      if (ksFile.exists() && storeCredential != null && aliasValue != null && signingCredential != null) {
         storeFile = ksFile
-        storePassword = storePass
-        keyAlias = keyAliasVal
-        keyPassword = keyPass
+        storePassword = storeCredential
+        keyAlias = aliasValue
+        keyPassword = signingCredential
       }
     }
   }

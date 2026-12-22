@@ -2,12 +2,13 @@
 
 Aplicación oficial nativa para Android de **Bahía Radio Online** (*Siempre contigo*), desarrollada en **Kotlin**, **Jetpack Compose**, **Media3 (`ExoPlayer` + `MediaLibraryService`)** y efectos **Liquid Glass (`io.github.kyant0:backdrop`)**.
 
+- 🌐 **Enlace en vivo / Reproductor web (abre la app si está instalada):** [stevenaov.github.io/bahia-radio-online/envivo](https://stevenaov.github.io/bahia-radio-online/envivo)
 - 📱 **Última versión Android (APK firmado):** [GitHub Releases](https://github.com/stevenaov/bahia-radio-online/releases/latest)
 - 📻 **Página en ForceLatinRadio:** [services.forcelatinradio.com/radio/bahia-radio-online](https://services.forcelatinradio.com/radio/bahia-radio-online)
 
 ---
 
-## Características principales (`v1.5.0`)
+## Características principales (`v1.5.1`)
 
 - **Reproducción 24/7 en segundo plano y reconexión inteligente:** Funciona con la pantalla bloqueada, controles en notificación/Bluetooth y reconexión automática ante cambios de Wi-Fi o datos móviles.
 - **Respaldo automático de señal:** Conecta primero a Directo HD (`:9532/live`), con salto automático a **HLS (`.m3u8`)** y **HTTPS MP3** (`443`).

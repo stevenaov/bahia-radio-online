@@ -47,6 +47,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bahiaradio.online.data.AppUpdateManager
+import com.bahiaradio.online.data.DeepLinkAction
+import com.bahiaradio.online.data.DeepLinkRouter
 import com.bahiaradio.online.data.InstallLaunchResult
 import com.bahiaradio.online.data.StationConfig
 import com.bahiaradio.online.player.AudioProfileManager
@@ -97,9 +99,32 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLaunchIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(LiveDjNotifier.EXTRA_AUTO_PLAY, false) == true) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(LiveDjNotifier.EXTRA_AUTO_PLAY, false)) {
             intent.removeExtra(LiveDjNotifier.EXTRA_AUTO_PLAY)
+            radioViewModel.selectTab(RadioTab.LIVE)
             radioViewModel.handleExternalAutoPlay()
+        }
+
+        val action = DeepLinkRouter.parse(intent.dataString)
+        if (action != DeepLinkAction.None) {
+            intent.data = null
+            when (action) {
+                DeepLinkAction.OpenAndPlayLive -> {
+                    radioViewModel.selectTab(RadioTab.LIVE)
+                    radioViewModel.handleExternalAutoPlay()
+                }
+
+                is DeepLinkAction.OpenSongRequest -> {
+                    radioViewModel.openSongRequest(action.prefillQuery)
+                }
+
+                DeepLinkAction.OpenStationTab -> {
+                    radioViewModel.selectTab(RadioTab.STATION)
+                }
+
+                DeepLinkAction.None -> Unit
+            }
         }
     }
 }
@@ -404,12 +429,12 @@ private fun shareBahiaRadio(
         context.getString(
             R.string.share_message_with_song,
             songLine,
-            StationConfig.PUBLIC_PAGE_URL,
+            StationConfig.SMART_LIVE_URL,
         )
     } else {
         context.getString(
             R.string.share_message_default,
-            StationConfig.PUBLIC_PAGE_URL,
+            StationConfig.SMART_LIVE_URL,
         )
     }
 

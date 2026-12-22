@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#FFFFFF"/>
+  <!-- Broadcast waves (left) -->
+  <path d="M210 72 A88 88 0 0 0 210 186" fill="none" stroke="#0D1016" stroke-width="18" stroke-linecap="round"/>
+  <path d="M230 96 A52 52 0 0 0 230 162" fill="none" stroke="#0D1016" stroke-width="18" stroke-linecap="round"/>
+  <!-- Broadcast waves (right) -->
+  <path d="M302 72 A88 88 0 0 1 302 186" fill="none" stroke="#0D1016" stroke-width="18" stroke-linecap="round"/>
+  <path d="M282 96 A52 52 0 0 1 282 162" fill="none" stroke="#0D1016" stroke-width="18" stroke-linecap="round"/>
+  <!-- Antenna tip and V-legs -->
+  <circle cx="256" cy="129" r="18" fill="#0D1016"/>
+  <path d="M228 214 L256 140 L284 214" fill="none" stroke="#0D1016" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Radio body -->
+  <rect x="78" y="214" width="356" height="212" rx="48" fill="none" stroke="#0D1016" stroke-width="20"/>
+  <!-- Frequency dial -->
+  <rect x="118" y="254" width="276" height="54" rx="14" fill="none" stroke="#0D1016" stroke-width="15"/>
+  <line x1="176" y1="256" x2="176" y2="288" stroke="#0D1016" stroke-width="15" stroke-linecap="round"/>
+  <!-- Speaker grille -->
+  <g stroke="#0D1016" stroke-width="17" stroke-linecap="round">
+    <line x1="136" y1="336" x2="136" y2="388"/>
+    <line x1="172" y1="336" x2="172" y2="388"/>
+    <line x1="208" y1="336" x2="208" y2="388"/>
+    <line x1="244" y1="336" x2="244" y2="388"/>
+  </g>
+  <!-- Tuning knob -->
+  <circle cx="344" cy="362" r="34" fill="none" stroke="#0D1016" stroke-width="16"/>
+  <circle cx="344" cy="362" r="12" fill="#0D1016"/>
+  <!-- Wordmark -->
+  <text x="256" y="476" text-anchor="middle" fill="#0D1016" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-weight="800" font-size="38" letter-spacing="1.5">BAHIA RADIO ONLINE</text>
+</svg>
